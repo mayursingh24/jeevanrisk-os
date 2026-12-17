@@ -107,7 +107,7 @@ def create_app(overrides=None):
     return app
 
 
-app = create_app() if os.getenv("VERCEL") else None
+app = create_app()
 
 if __name__ == "__main__":
-    create_app().run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=os.getenv("FLASK_DEBUG") == "1")
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=os.getenv("FLASK_DEBUG") == "1")

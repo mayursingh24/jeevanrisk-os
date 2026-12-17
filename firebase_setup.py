@@ -85,7 +85,10 @@ def init_firebase(config):
 
     if not firebase_admin._apps:
         if config.get("FIREBASE_CREDENTIALS_JSON"):
-            cred = credentials.Certificate(json.loads(config["FIREBASE_CREDENTIALS_JSON"]))
+            info = json.loads(config["FIREBASE_CREDENTIALS_JSON"])
+            if isinstance(info.get("private_key"), str):
+                info["private_key"] = info["private_key"].replace("\\n", "\n")
+            cred = credentials.Certificate(info)
         elif config.get("FIREBASE_CREDENTIALS_PATH"):
             cred = credentials.Certificate(config["FIREBASE_CREDENTIALS_PATH"])
         else:
