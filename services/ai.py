@@ -71,7 +71,7 @@ def _call_gemini(prompt_text, json_mode=False):
     key = current_app.config.get("GEMINI_API_KEY")
     if not key:
         raise ApiError("Gemini AI is not configured on this server (GEMINI_API_KEY missing)", 503)
-    model = current_app.config.get("GEMINI_MODEL", "gemini-2.0-flash")
+    model = current_app.config.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
     body = {"contents": [{"parts": [{"text": prompt_text}]}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}

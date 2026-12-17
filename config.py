@@ -24,7 +24,7 @@ class Config:
     }
     GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")  # optional; Leaflet + OpenStreetMap is primary
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")  # server-side only
-    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     VOLUNTEER_RADIUS_KM = float(os.getenv("VOLUNTEER_RADIUS_KM", "5"))
     AUTO_DISPATCH = os.getenv("AUTO_DISPATCH", "0") == "1"
     RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
