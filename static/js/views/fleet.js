@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { locationPicker } from "../geo.js";
+import { getCurrentPosition, gpsState, onGpsUpdate, syncRoleGps } from "../gps.js";
 import { viewOnMapCard } from "../map.js";
 import { app } from "../state.js";
 import { data } from "../store.js";
@@ -11,52 +12,17 @@ export const fleetViews = [
   { key: "vehicle", title: "Vehicle & Fleet", render: vehicle },
 ];
 
-let gpsWatchId = null;
-
-function startFleetGps(statusEl) {
-  if (!navigator.geolocation || gpsWatchId != null) return;
-  let lastSent = 0;
-  gpsWatchId = navigator.geolocation.watchPosition((pos) => {
-    const now = Date.now();
-    if (now - lastSent < 5000) return;
-    lastSent = now;
-    api("/fleets/me/location", { method: "POST", body: { lat: pos.coords.latitude, lng: pos.coords.longitude } })
-      .then((r) => {
-        if (app.profile) {
-          app.profile.lat = r.lat;
-          app.profile.lng = r.lng;
-          app.profile.location_ms = r.location_ms;
-        }
-        if (statusEl) statusEl.textContent = `Live GPS active (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`;
-      })
-      .catch(() => {});
-  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
-}
-
-function stopFleetGps() {
-  if (gpsWatchId != null) {
-    navigator.geolocation.clearWatch(gpsWatchId);
-    gpsWatchId = null;
-  }
-}
-
-function getCurrentPos() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error("GPS not supported on this device"));
-    navigator.geolocation.getCurrentPosition((p) => resolve(p.coords),
-      () => reject(new Error("Allow GPS permission or save vehicle location under Vehicle & Fleet")),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
-  });
-}
-
 function dispatch() {
   const p = app.profile || {};
   const isBusy = Boolean(p.active_assignment);
-  const dutyText = h("span", { class: "small muted" }, isBusy
-    ? `Active call (${p.status})`
-    : (p.status === "AVAILABLE" ? "On Duty — receiving SOS calls" : "Off Duty — switch On Duty to receive SOS calls"));
-
-  if (p.status === "AVAILABLE" || isBusy) startFleetGps(dutyText);
+  const dutyText = h("span", { class: "small muted" }, "");
+  const offGps = onGpsUpdate((g) => {
+    const cur = app.profile || {};
+    if (cur.status === "OFFLINE") dutyText.textContent = "Off Duty — switch On Duty to stream GPS and receive SOS calls";
+    else if (g.lat != null) dutyText.textContent = `Live GPS active (${g.lat.toFixed(4)}, ${g.lng.toFixed(4)})`;
+    else if (cur.lat != null) dutyText.textContent = `On Duty — GPS active (${cur.lat.toFixed(4)}, ${cur.lng.toFixed(4)})`;
+    else dutyText.textContent = "On Duty — acquiring live GPS";
+  });
 
   const sw = switchControl({
     id: "fleet-duty-toggle",
@@ -69,21 +35,19 @@ function dispatch() {
       }
       try {
         const body = { status: on ? "AVAILABLE" : "OFFLINE" };
-        if (on && app.profile?.lat == null) {
-          dutyText.textContent = "Fetching vehicle GPS";
-          const c = await getCurrentPos();
-          body.lat = c.latitude;
-          body.lng = c.longitude;
+        if (on) {
+          dutyText.textContent = "Locking vehicle GPS";
+          try {
+            const c = await getCurrentPosition();
+            body.lat = c.latitude;
+            body.lng = c.longitude;
+          } catch (geoErr) {
+            if (app.profile?.lat == null) throw geoErr;
+          }
         }
         const r = await api("/fleets/me", { method: "PATCH", body });
         if (r?.profile) app.profile = r.profile;
-        if (on) {
-          startFleetGps(dutyText);
-          dutyText.textContent = "On Duty — ready for SOS calls";
-        } else {
-          stopFleetGps();
-          dutyText.textContent = "Off Duty — no new SOS calls";
-        }
+        syncRoleGps();
       } catch (err) {
         sw.input.checked = !on;
         dutyText.textContent = err.message;
@@ -113,7 +77,7 @@ function dispatch() {
       return [lifecycle(e), destinationPanel(e), keepPanel("assess:" + e.id, () => assessmentPanel(e)), handoverPanel(e)];
     },
   });
-  return { el: h("div", {}, dutyBar, b.el), update: b.update };
+  return { el: h("div", {}, dutyBar, b.el), update: b.update, destroy: offGps };
 }
 const keepPanel = (key, build) => keep(key, build);
 
@@ -307,24 +271,9 @@ function vehicle() {
   const type = h("select", { value: p.vehicle_type }, Object.entries(app.meta.vehicleTypes).map(([k, v]) => h("option", { value: k }, v)));
   const isBusy = Boolean(p.active_assignment);
   const avail = h("input", { type: "checkbox", checked: p.status === "AVAILABLE", disabled: isBusy });
-  const gpsStatus = h("p", { class: "hint" }, gpsWatchId != null ? "Live device GPS broadcast is ON" : "Live device GPS broadcast is off");
-  const gpsBtn = h("button", {
-    type: "button",
-    class: "btn sm",
-    onclick: () => {
-      if (gpsWatchId != null) {
-        stopFleetGps();
-        gpsBtn.textContent = "Start Live GPS Broadcast";
-        gpsStatus.textContent = "Live device GPS broadcast stopped";
-        return;
-      }
-      if (!navigator.geolocation) { gpsStatus.textContent = "Geolocation not supported on this device"; return; }
-      startFleetGps(gpsStatus);
-      gpsBtn.textContent = "Stop Live GPS Broadcast";
-      gpsStatus.textContent = "Acquiring live GPS signal";
-    },
-  }, gpsWatchId != null ? "Stop Live GPS Broadcast" : "Start Live GPS Broadcast");
-
+  const gpsStatus = h("p", { class: "hint" }, gpsState.active
+    ? "Live GPS streaming is active across all views while On Duty"
+    : "Switch On Duty under Dispatch to stream live device GPS continuously");
   const err = h("p", { class: "error", role: "alert" });
   const save = h("button", { type: "submit", class: "btn primary" }, "Save");
   return {
@@ -337,15 +286,14 @@ function vehicle() {
         const pos = loc.get();
         if (pos) Object.assign(body, pos);
         const r = await run(save, () => api("/fleets/me", { method: "PATCH", body }), "Saved", err);
-        if (r && r.profile) app.profile = r.profile;
+        if (r && r.profile) { app.profile = r.profile; syncRoleGps(); }
       },
     },
     h("h2", {}, "Vehicle & Fleet Management"),
     isBusy ? h("p", {}, h("span", { class: "tag warn" }, "On a call (" + p.status + ")"), " Finish the assignment to change availability.") : null,
-    h("label", { class: "toggle field" }, avail, h("span", {}, "Available for 112 auto-dispatch")),
+    h("label", { class: "toggle field" }, avail, h("span", {}, "Available for dispatch")),
     h("div", { class: "grid2" }, field("Callsign", callsign), field("Number plate", plate), field("Driver name", driver), field("Vehicle type", type)),
     loc.el,
-    h("div", { class: "row", style: "margin-bottom:.5rem" }, gpsBtn),
     gpsStatus,
     h("p", { class: "hint" }, p.location_ms ? `Location last saved ${ago(p.location_ms)}. Update it so dispatchers see a correct estimate.` : "No location saved yet."),
     err, save),

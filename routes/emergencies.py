@@ -143,6 +143,11 @@ def create_emergency():
         notify(m["uid"], "hospital_alert", f"Incoming SOS Alert: {label} ({severity})",
                f"{m['distance_km']} km away. Open Incoming to accept or decline.", eid)
 
+    for admin_user in query("users", ("role", "==", "admin")):
+        if admin_user["uid"] != g.uid:
+            notify(admin_user["uid"], "sos_broadcast", f"New SOS {eid}: {label} ({severity})",
+                   f"Alerted {len(nearby_vols)} vol, {len(nearby_fleets)} amb, {len(e['notified_hospital_uids'])} hosp.", eid)
+
     want_auto = boolean(b, "auto_dispatch") if "auto_dispatch" in b else current_app.config.get("AUTO_DISPATCH", False)
     dispatched_fleet = auto_dispatch_emergency(e) if want_auto else None
     return ok({
@@ -437,3 +442,23 @@ def hospital_respond(eid):
         notify(e["fleet_uid"], "hospital_assigned", "Destination hospital ready", f"{h['name']} accepted {eid}.", eid)
     log_system("hospital_accepted_broadcast", g.uid, "hospital", eid, {"hospital_name": h["name"]})
     return ok({"emergency": e})
+
+
+@bp.post("/emergencies/<eid>/patient-location")
+@require_auth("victim")
+def update_patient_location(eid):
+    """Reporter streams updated live GPS coordinates while emergency is active."""
+    e = get_emergency(eid)
+    if e["reporter_uid"] != g.uid:
+        raise ApiError("This is not your emergency", 403)
+    if e["status"] not in ("reported", "dispatched", "on_scene"):
+        raise ApiError("Location updates are only active before transport begins", 409)
+    b = body()
+    lat = number(b, "lat", -90, 90, required=True)
+    lng = number(b, "lng", -180, 180, required=True)
+    ts = now_ms()
+    e.update(lat=lat, lng=lng, patient_location_ms=ts)
+    if e.get("fleet_lat") is not None and e.get("fleet_lng") is not None:
+        e["eta_min"] = eta_minutes(haversine_km(lat, lng, e["fleet_lat"], e["fleet_lng"]))
+    save_emergency(e)
+    return ok({"lat": lat, "lng": lng, "patient_location_ms": ts})

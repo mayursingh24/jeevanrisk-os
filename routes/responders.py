@@ -1,5 +1,9 @@
 """Volunteers, ambulances and hospitals manage themselves; dispatch and full ambulance lifecycle."""
-from flask import Blueprint, g, request
+import re
+from urllib.parse import urlparse
+
+from flask import Blueprint, current_app, g, request
+import requests
 
 from auth import require_auth
 from constants import (ASSIGNMENT_FLOW, ER_STATUSES, EMERGENCY_STATUS_FOR, HOSPITAL_FACILITIES,
@@ -10,6 +14,88 @@ from services.matching import eta_minutes, haversine_km
 from util import (ApiError, body, boolean, choice, new_id, now_ms, number, ok, string_list, text)
 
 bp = Blueprint("responders", __name__, url_prefix="/api")
+
+_GMAPS_HOSTS = {"maps.google.com", "www.google.com", "google.com", "maps.app.goo.gl", "goo.gl"}
+
+
+def _extract_coords_from_url(url_str):
+    for pat in (
+        r"@(-?\d+\.\d+),(-?\d+\.\d+)",
+        r"[?&](?:q|ll|query|destination)=(-?\d+\.\d+),(-?\d+\.\d+)",
+        r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)",
+    ):
+        m = re.search(pat, url_str)
+        if m:
+            lat, lng = float(m.group(1)), float(m.group(2))
+            if -90 <= lat <= 90 and -180 <= lng <= 180:
+                return lat, lng
+    return None
+
+
+@bp.get("/geocode")
+@require_auth(allow_new=True)
+def geocode_location():
+    """Resolve a Google Maps URL or hospital address into latitude/longitude."""
+    q = (request.args.get("q") or "").strip()
+    if not q or len(q) > 400:
+        raise ApiError("Enter a Google Maps link or address to look up")
+
+    # 1. Direct coordinates or Google Maps URL
+    if q.startswith(("http://", "https://")):
+        host = (urlparse(q).hostname or "").lower()
+        if host not in _GMAPS_HOSTS:
+            raise ApiError("Only Google Maps links or plain addresses are supported")
+        coords = _extract_coords_from_url(q)
+        if not coords:
+            try:
+                r = requests.get(q, allow_redirects=True, timeout=8)
+                coords = _extract_coords_from_url(r.url)
+            except Exception:
+                coords = None
+        if not coords:
+            raise ApiError("Could not extract coordinates from that Google Maps link", 400)
+        return ok({"lat": round(coords[0], 6), "lng": round(coords[1], 6), "source": "google_maps_link"})
+
+    # 2. Google Maps Geocoding API if configured
+    gkey = current_app.config.get("GOOGLE_MAPS_API_KEY")
+    if gkey:
+        try:
+            r = requests.get(
+                "https://maps.googleapis.com/maps/api/geocode/json",
+                params={"address": q, "key": gkey},
+                timeout=8,
+            )
+            data = r.json()
+            if data.get("status") == "OK" and data.get("results"):
+                loc = data["results"][0]["geometry"]["location"]
+                return ok({
+                    "lat": round(float(loc["lat"]), 6),
+                    "lng": round(float(loc["lng"]), 6),
+                    "formatted_address": data["results"][0].get("formatted_address", q),
+                    "source": "google_geocoding",
+                })
+        except Exception:
+            pass
+
+    # 3. OpenStreetMap Nominatim fallback
+    try:
+        r = requests.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={"q": q, "format": "json", "limit": 1},
+            headers={"User-Agent": "JeevanRiskOS/1.0"},
+            timeout=8,
+        )
+        rows = r.json()
+        if rows:
+            return ok({
+                "lat": round(float(rows[0]["lat"]), 6),
+                "lng": round(float(rows[0]["lon"]), 6),
+                "formatted_address": rows[0].get("display_name", q),
+                "source": "openstreetmap",
+            })
+    except Exception:
+        pass
+    raise ApiError("Could not find coordinates for that address. Try pasting a Google Maps link or picking on the map.", 404)
 
 
 def _location(b, update):

@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { locationPicker } from "../geo.js";
+import { getCurrentPosition, onGpsUpdate, syncRoleGps } from "../gps.js";
 import { app } from "../state.js";
 import { act, ago, chips, field, forget, h, keep, run, switchControl } from "../ui.js";
 import { board, isOpen } from "./board.js";
@@ -17,47 +18,16 @@ const VOL_STATUS_LABELS = {
   COMPLETED: "Handed Over",
 };
 
-let volWatchId = null;
-
-function startVolunteerGps(statusEl) {
-  if (!navigator.geolocation || volWatchId != null) return;
-  let lastSent = 0;
-  volWatchId = navigator.geolocation.watchPosition((pos) => {
-    const now = Date.now();
-    if (now - lastSent < 10000) return;
-    lastSent = now;
-    api("/volunteers/me", { method: "PATCH", body: { lat: pos.coords.latitude, lng: pos.coords.longitude } })
-      .then((r) => {
-        if (r?.profile) app.profile = r.profile;
-        if (statusEl) statusEl.textContent = `Live GPS synced (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`;
-      })
-      .catch(() => {});
-  }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
-}
-
-function stopVolunteerGps() {
-  if (volWatchId != null) {
-    navigator.geolocation.clearWatch(volWatchId);
-    volWatchId = null;
-  }
-}
-
-function getCurrentPos() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error("GPS not supported on this device"));
-    navigator.geolocation.getCurrentPosition((p) => resolve(p.coords),
-      () => reject(new Error("Allow GPS permission or save coordinates under My status")),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
-  });
-}
-
 function requests() {
   const p = app.profile || {};
-  const gpsInfo = h("span", { class: "small muted" }, p.available
-    ? (p.lat != null ? `Live location active (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})` : "Acquiring GPS")
-    : "Turn On Duty to receive nearby SOS alerts and sync live GPS");
-
-  if (p.available) startVolunteerGps(gpsInfo);
+  const gpsInfo = h("span", { class: "small muted" }, "");
+  const offGps = onGpsUpdate((g) => {
+    const cur = app.profile || {};
+    if (!cur.available) gpsInfo.textContent = "Turn On Duty to receive nearby SOS alerts and sync live GPS";
+    else if (g.lat != null) gpsInfo.textContent = `Live GPS active (${g.lat.toFixed(4)}, ${g.lng.toFixed(4)})`;
+    else if (cur.lat != null) gpsInfo.textContent = `On Duty — GPS active (${cur.lat.toFixed(4)}, ${cur.lng.toFixed(4)})`;
+    else gpsInfo.textContent = "On Duty — acquiring GPS";
+  });
 
   const sw = switchControl({
     id: "vol-live-duty",
@@ -66,22 +36,18 @@ function requests() {
       try {
         const body = { available: on };
         if (on) {
-          if (app.profile?.lat == null) {
-            gpsInfo.textContent = "Fetching GPS location";
-            const coords = await getCurrentPos();
+          gpsInfo.textContent = "Fetching GPS location";
+          try {
+            const coords = await getCurrentPosition();
             body.lat = coords.latitude;
             body.lng = coords.longitude;
+          } catch (geoErr) {
+            if (app.profile?.lat == null) throw geoErr;
           }
         }
         const r = await api("/volunteers/me", { method: "PATCH", body });
         if (r?.profile) app.profile = r.profile;
-        if (on) {
-          startVolunteerGps(gpsInfo);
-          gpsInfo.textContent = `On Duty — live GPS active (${app.profile.lat.toFixed(4)}, ${app.profile.lng.toFixed(4)})`;
-        } else {
-          stopVolunteerGps();
-          gpsInfo.textContent = "Offline — alerts paused";
-        }
+        syncRoleGps();
       } catch (err) {
         sw.input.checked = !on;
         gpsInfo.textContent = err.message;
@@ -115,7 +81,7 @@ function requests() {
       ];
     },
   });
-  return { el: h("div", {}, dutyBar, b.el), update: b.update };
+  return { el: h("div", {}, dutyBar, b.el), update: b.update, destroy: offGps };
 }
 
 function progressForm(e, mine) {
@@ -188,7 +154,7 @@ function status() {
       const body = { available: avail.checked, qualifications: qual.value, skills: skills.get() };
       if (pos) Object.assign(body, pos);
       const r = await run(save, () => api("/volunteers/me", { method: "PATCH", body }), "Saved", err);
-      if (r && r.profile) app.profile = r.profile;
+      if (r && r.profile) { app.profile = r.profile; syncRoleGps(); }
     },
   },
   h("h2", {}, "Availability & Qualifications"),

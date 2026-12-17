@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { logout } from "./firebase.js";
+import { stopAllGps, syncRoleGps } from "./gps.js";
 import { app } from "./state.js";
 import { data, onChange, startWatching } from "./store.js";
 import { activitiesCard, ago, h, toast } from "./ui.js";
@@ -109,10 +110,11 @@ export function renderShell() {
   function toggleBell() { panel.hidden = !panel.hidden; if (!panel.hidden) drawPanel(); }
 
   startWatching(app.user.role, app.user.uid);
-  offChange = onChange(() => { drawBell(); active?.update?.(); });
+  syncRoleGps();
+  offChange = onChange(() => { drawBell(); syncRoleGps(); active?.update?.(); });
   setTimeout(() => { seeded = true; }, 2000);
   const tick = setInterval(() => active?.update?.(), 60000);
-  app.teardown = () => { offChange?.(); clearInterval(tick); active?.destroy?.(); };
+  app.teardown = () => { offChange?.(); clearInterval(tick); stopAllGps(); active?.destroy?.(); };
 
   const side = h("aside", { class: "side" },
     h("div", { class: "brand" }, "Jeevan", h("b", {}, "Risk"), " OS"),

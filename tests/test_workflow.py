@@ -276,3 +276,17 @@ def test_broadcast_first_accept_wins_race(env):
     call(c, "post", f"/api/emergencies/{eid}/hospital-respond", H("hosp"), {"action": "accept"}, 409)
     assert call(c, "get", f"/api/emergencies/{eid}", H("vic"), expect=200)["emergency"]["hospital_uid"] == "hosp3"
 
+    # Patient live GPS update syncs to the active emergency and recalculates ETA
+    pl = call(c, "post", f"/api/emergencies/{eid}/patient-location", H("vic"), {"lat": 26.849, "lng": 80.948}, 200)
+    assert pl["lat"] == 26.849 and pl["lng"] == 80.948
+    call(c, "post", f"/api/emergencies/{eid}/patient-location", H("amb"), {"lat": 26.849, "lng": 80.948}, 403)
+
+    # Admin received simultaneous broadcast alert
+    admin_notes = call(c, "get", "/api/notifications", H("boss"))["notifications"]
+    assert "sos_broadcast" in {n["type"] for n in admin_notes}
+
+    # Google Maps URL extraction via /api/geocode
+    geo = call(c, "get", "/api/geocode?q=https://www.google.com/maps/place/Hospital/@26.8612,80.9415,15z", H("hosp"), expect=200)
+    assert geo["lat"] == 26.8612 and geo["lng"] == 80.9415 and geo["source"] == "google_maps_link"
+    call(c, "get", "/api/geocode?q=https://evil.example.com/@26.86,80.94", H("hosp"), expect=400)
+

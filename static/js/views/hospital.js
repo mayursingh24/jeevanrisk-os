@@ -146,6 +146,8 @@ function capacity() {
   h("label", { class: "toggle field" }, accepting, h("span", {}, "Accepting ambulance patients")),
   h("fieldset", {}, h("legend", { class: "legend" }, "Specialties available now"), spec.el),
   h("fieldset", {}, h("legend", { class: "legend" }, "Available facilities"), fac.el),
-  field("Hospital name", name), field("Address", address), loc.el, err, save);
+  field("Hospital name", name), field("Address", address),
+  h("div", { class: "mb-12" }, act("Fetch Location from Hospital Name & Address", "sm", () => loc.lookup(`${name.value} ${address.value}`.trim()))),
+  loc.el, err, save);
   return { el: form };
 }
