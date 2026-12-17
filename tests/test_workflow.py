@@ -1,0 +1,278 @@
+"""End-to-end tests of the complete JeevanRisk OS workflow, RBAC, verification, and AI handling."""
+from unittest.mock import MagicMock, patch
+import pytest
+
+from app import create_app
+from tests.fakes import fake_backend
+
+LUCKNOW = (26.8467, 80.9462)
+
+
+@pytest.fixture()
+def env():
+    backend, claims = fake_backend()
+    app = create_app({
+        "JR_BACKEND": backend,
+        "TESTING": True,
+        "ADMIN_EMAILS": {"boss@example.com"},
+        "FIREBASE_WEB": {"apiKey": "x"},
+        "GEMINI_API_KEY": "",
+        "AUTO_DISPATCH": False,
+    })
+    return app.test_client(), backend, claims, app
+
+
+def H(uid, email=None, verified=1):
+    return {"Authorization": f"Bearer {uid}|{email or uid + '@example.com'}|{verified}"}
+
+
+def call(c, method, path, who=None, json=None, expect=None):
+    r = getattr(c, method)(path, headers=who or {}, json=json)
+    if expect is not None:
+        assert r.status_code == expect, f"{method.upper()} {path} -> {r.status_code} {r.get_json()}"
+    return r.get_json()
+
+
+def register_all(c):
+    call(c, "post", "/api/auth/register", H("boss", "boss@example.com"), {"role": "victim", "name": "Boss", "phone": "9999999999"}, 201)
+    call(c, "post", "/api/auth/register", H("vic"), {"role": "victim", "name": "Asha", "phone": "+91 98765 43210"}, 201)
+    call(c, "post", "/api/auth/register", H("vol"), {"role": "volunteer", "name": "Ravi", "phone": "9876500001", "skills": ["cpr"], "qualifications": "Red Cross CPR"}, 201)
+    call(c, "post", "/api/auth/register", H("vol2"), {"role": "volunteer", "name": "Far Away", "phone": "9876500002"}, 201)
+    call(c, "post", "/api/auth/register", H("amb"), {"role": "fleet", "name": "Imran", "phone": "9876500003", "callsign": "Alpha-1", "vehicle_type": "als", "plate": "up32 ab 1234"}, 201)
+    call(c, "post", "/api/auth/register", H("hosp"), {
+        "role": "hospital", "name": "Dr Mehta", "phone": "9876500004",
+        "hospital_name": "City Heart Hospital", "beds_total": 20, "icu_total": 5,
+        "specialties": ["cardiology", "general"], "facilities": ["icu", "cath_lab"], "capability_level": 3,
+    }, 201)
+    call(c, "post", "/api/auth/register", H("hosp2"), {
+        "role": "hospital", "name": "Dr Rao", "phone": "9876500005",
+        "hospital_name": "Full Hospital", "beds_total": 0,
+    }, 201)
+
+
+def test_full_workflow(env):
+    c, backend, claims, _ = env
+    register_all(c)
+    assert claims["boss"]["role"] == "admin"
+    assert claims["vic"]["role"] == "victim"
+    assert call(c, "get", "/api/me", H("boss"), expect=200)["user"]["role"] == "admin"
+
+    # Admin verifies volunteer & hospital
+    call(c, "post", "/api/admin/verify/volunteer/vol", H("boss"), {"verified": True}, 200)
+    call(c, "post", "/api/admin/verify/hospital/hosp", H("boss"), {"verified": True}, 200)
+    assert backend.db.data["volunteers"]["vol"]["verified"] is True
+    assert backend.db.data["hospitals"]["hosp"]["verified"] is True
+
+    # Responders set up locations and availability
+    call(c, "patch", "/api/volunteers/me", H("vol"), {"lat": 26.85, "lng": 80.95, "available": True}, 200)
+    call(c, "patch", "/api/volunteers/me", H("vol2"), {"lat": 28.61, "lng": 77.20, "available": True}, 200)
+    call(c, "patch", "/api/fleets/me", H("amb"), {"lat": 26.83, "lng": 80.92, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp"), {"lat": 26.86, "lng": 80.94, "beds_available": 6, "icu_available": 2}, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp2"), {"lat": 26.847, "lng": 80.946}, 200)
+
+    # SOS broadcasts to nearby volunteers, available ambulances, and eligible hospitals
+    sos = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "cardiac", "severity": "critical", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "address": "Hazratganj Crossing", "people_affected": 1, "additional_info": "Near gate 2",
+        "contact_phone": "9876543210", "description": "Chest pain",
+    }, 201)
+    assert sos["ambulances_notified"] == 1 and sos["hospitals_notified"] == 1
+    eid = sos["emergency"]["id"]
+    assert eid.startswith("JR-") and sos["volunteers_notified"] == 1
+
+    # STEP 2: Volunteer
+    assert [e["id"] for e in call(c, "get", "/api/emergencies", H("vol"))["emergencies"]] == [eid]
+    assert call(c, "get", "/api/emergencies", H("vol2"))["emergencies"] == []
+    call(c, "post", f"/api/emergencies/{eid}/respond", H("vol2"), {"action": "accept"}, 403)
+    call(c, "post", f"/api/emergencies/{eid}/respond", H("vol"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/respond", H("vol"), {"action": "accept"}, 409)
+    vp = call(c, "post", f"/api/emergencies/{eid}/volunteer-progress", H("vol"), {"status": "ON_SCENE", "rescue_progress": "CPR started"}, 200)
+    assert vp["emergency"]["volunteers"][0]["status"] == "ON_SCENE"
+    call(c, "post", f"/api/emergencies/{eid}/scene-assessment", H("vol"), {"patients": 1, "conscious": "yes", "breathing": "yes", "hazards": "none"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/scene-assessment", H("vic"), {"patients": 1}, 403)
+
+    # STEP 3: Hospital matching
+    m = call(c, "get", f"/api/emergencies/{eid}/hospital-matches", H("boss"), expect=200)
+    assert [x["name"] for x in m["matches"]] == ["City Heart Hospital"]
+    assert m["matches"][0]["specialty_match"] and m["matches"][0]["verified"]
+    assert m["excluded"][0]["reason"] == "No beds available"
+    call(c, "get", f"/api/emergencies/{eid}/hospital-matches", H("vic"), expect=403)
+
+    # STEP 4: Ambulance dispatch & full lifecycle (ASSIGNED -> EN_ROUTE -> ON_SCENE -> PATIENT_PICKED_UP -> EN_ROUTE_TO_HOSPITAL -> COMPLETED)
+    call(c, "post", f"/api/emergencies/{eid}/assign", H("vol"), {}, 403)
+    opts = call(c, "get", f"/api/emergencies/{eid}/fleet-options", H("boss"), expect=200)["fleets"]
+    assert opts[0]["callsign"] == "Alpha-1" and opts[0]["eta_min"] >= 1
+    call(c, "post", f"/api/emergencies/{eid}/assign", H("amb"), expect=200)
+    call(c, "post", f"/api/emergencies/{eid}/assign", H("amb"), expect=409)
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> EN_ROUTE
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> ON_SCENE
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=409)      # PATIENT_PICKED_UP needs hospital
+    call(c, "post", f"/api/emergencies/{eid}/destination", H("amb"), {"hospital_uid": "hosp2"}, 409)
+    call(c, "post", f"/api/emergencies/{eid}/destination", H("amb"), {"hospital_uid": "hosp"}, 200)
+
+    # STEP 5: Assessment
+    call(c, "post", f"/api/emergencies/{eid}/handover", H("amb"), expect=409)
+    call(c, "post", f"/api/emergencies/{eid}/assessment", H("amb"), {
+        "condition": "critical", "complaint": "Crushing chest pain", "age": 58, "sex": "male",
+        "breathing_status": "Labored", "visible_injuries": "None", "reported_symptoms": "Diaphoresis",
+        "checklist": {"airway": True, "breathing": True}, "vitals": {"hr": 110, "spo2": 94},
+    }, 201)
+    call(c, "post", f"/api/emergencies/{eid}/assessment", H("amb"), {"condition": "critical", "complaint": "x", "vitals": {"spo2": 140}}, 400)
+    call(c, "get", f"/api/emergencies/{eid}/assessments", H("vic"), expect=403)
+    assert all(a["kind"] == "scene" for a in call(c, "get", f"/api/emergencies/{eid}/assessments", H("vol"))["assessments"])
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> PATIENT_PICKED_UP
+
+    # STEP 6: Handover & Completion
+    ho = call(c, "post", f"/api/emergencies/{eid}/handover", H("amb"), expect=201)["handover_id"]
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=409)      # needs hospital acceptance
+    call(c, "post", f"/api/handovers/{ho}/respond", H("hosp2"), {"action": "accept"}, 403)
+    call(c, "post", f"/api/handovers/{ho}/ai-draft", H("amb"), expect=503)        # AI not configured
+    call(c, "post", f"/api/handovers/{ho}/respond", H("hosp"), {"action": "accept"}, 200)
+    assert backend.db.data["hospitals"]["hosp"]["beds_available"] == 5
+    ps = call(c, "post", f"/api/handovers/{ho}/status", H("hosp"), {"patient_status": "ADMITTED"}, 200)
+    assert ps["patient_status"] == "ADMITTED"
+    assert call(c, "get", f"/api/emergencies/{eid}", H("vic"))["emergency"]["status"] == "handed_over"
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> EN_ROUTE_TO_HOSPITAL
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> COMPLETED
+    done = call(c, "get", f"/api/emergencies/{eid}", H("vic"))["emergency"]
+    assert done["status"] == "completed" and done["assignment_status"] == "COMPLETED"
+    assert backend.db.data["ambulances"]["amb"]["status"] == "AVAILABLE"
+    assert backend.db.data["volunteers"]["vol"]["active_emergency"] is None
+
+    # STEP 7: History, logs, stats, notifications
+    hist = call(c, "get", f"/api/emergencies/{eid}/history", H("vic"), expect=200)["history"]
+    assert len(hist) >= 5
+    s = call(c, "get", "/api/admin/stats", H("boss"), expect=200)
+    assert s["emergencies"]["completed"] == 1 and s["emergencies"]["active"] == 0
+    assert s["volunteers"]["verified"] == 1 and s["hospitals"]["verified"] == 1
+    assert s["response_minutes"]["to_dispatch"] is not None
+    call(c, "get", "/api/admin/stats", H("vic"), expect=403)
+    logs = call(c, "get", "/api/admin/logs", H("boss"), expect=200)["logs"]
+    assert len(logs) >= 4
+    csv_r = c.get("/api/admin/report", headers=H("boss"))
+    assert csv_r.status_code == 200 and b"Category,Severity" in csv_r.data
+    call(c, "post", "/api/admin/users/vol2/active", H("boss"), {"active": False}, 200)
+    call(c, "get", "/api/me", H("vol2"), expect=403)
+    call(c, "post", "/api/admin/users/vol2/active", H("boss"), {"active": True}, 200)
+    call(c, "get", "/api/me", H("vol2"), expect=200)
+    notes = call(c, "get", "/api/notifications", H("vic"))["notifications"]
+    assert {"volunteer_accepted", "dispatched", "completed"} <= {n["type"] for n in notes}
+
+
+def test_auth_profile_and_config(env):
+    c, _, _, _ = env
+    call(c, "get", "/api/me", expect=401)
+    call(c, "post", "/api/auth/register", H("boss", "boss@example.com"), {"role": "victim", "name": "Boss", "phone": "9999999999"}, 201)
+    call(c, "post", "/api/auth/register", H("vic"), {"role": "victim", "name": "Asha", "phone": "9876543210"}, 201)
+    upd = call(c, "patch", "/api/me", H("vic"), {"name": "Asha Updated", "phone": "9876543211"}, 200)
+    assert upd["user"]["name"] == "Asha Updated"
+    cfg = call(c, "patch", "/api/admin/config", H("boss"), {"volunteer_radius_km": 12}, 200)
+    assert cfg["volunteer_radius_km"] == 12
+    call(c, "patch", "/api/admin/config", H("vic"), {"volunteer_radius_km": 12}, 403)
+
+
+def test_ai_endpoints_missing_and_mocked(env):
+    c, _, _, flask_app = env
+    register_all(c)
+
+    # Missing key -> 503
+    call(c, "post", "/api/ai/assistant", json={"question": "What to do for chest pain?"}, expect=503)
+    call(c, "post", "/api/ai/summarize-incident", who=H("vic"), json={"description": "Two people hurt"}, expect=503)
+    call(c, "post", "/api/admin/ai-insights", who=H("boss"), expect=503)
+
+    # Invalid key (403 from Gemini) -> 502
+    flask_app.config["GEMINI_API_KEY"] = "bad-key"
+    bad_resp = MagicMock(status_code=403)
+    with patch("services.ai.requests.post", return_value=bad_resp):
+        call(c, "post", "/api/ai/assistant", json={"question": "Help?"}, expect=502)
+
+    # Valid Gemini responses
+    ok_assistant = MagicMock(status_code=200)
+    ok_assistant.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Call 112 immediately and stay calm."}]}}]}
+    with patch("services.ai.requests.post", return_value=ok_assistant):
+        res = call(c, "post", "/api/ai/assistant", json={"question": "Someone fainted"}, expect=200)
+        assert res["ai_generated"] is True and "112" in res["notice"]
+
+    ok_summary = MagicMock(status_code=200)
+    ok_summary.json.return_value = {"candidates": [{"content": {"parts": [{"text": '{"incident_category":"Road Accident","reported_affected_people":"2","key_information":["2 injured"],"missing_information":["Exact landmark"],"suggested_priority_for_human_review":"high - multiple injuries"}'}]}}]}
+    with patch("services.ai.requests.post", return_value=ok_summary):
+        res = call(c, "post", "/api/ai/summarize-incident", who=H("vic"), json={"description": "Two people injured in road accident"}, expect=200)
+        assert res["incident_category"] == "Road Accident" and res["ai_generated"] is True
+
+    ok_insights = MagicMock(status_code=200)
+    ok_insights.json.return_value = {"candidates": [{"content": {"parts": [{"text": "- 0 active emergencies"}]}}]}
+    with patch("services.ai.requests.post", return_value=ok_insights):
+        res = call(c, "post", "/api/admin/ai-insights", who=H("boss"), expect=200)
+        assert res["ai_generated"] is True and "insights" in res
+
+
+def test_112_auto_dispatch_reroute_and_gps(env):
+    c, backend, _, _ = env
+    register_all(c)
+    call(c, "post", "/api/auth/register", H("amb2"), {
+        "role": "fleet", "name": "Vikram", "phone": "9876500009",
+        "callsign": "Bravo-2", "vehicle_type": "bls", "plate": "UP32XY9999",
+    }, 201)
+    call(c, "patch", "/api/fleets/me", H("amb"), {"lat": 26.847, "lng": 80.946, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/fleets/me", H("amb2"), {"lat": 26.860, "lng": 80.960, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp"), {"lat": 26.86, "lng": 80.94, "beds_available": 6}, 200)
+
+    # SOS with auto_dispatch=True automatically dispatches nearest ALS ambulance (Alpha-1) and suggests City Heart Hospital
+    sos = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "cardiac", "severity": "critical", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Immediate chest pain", "auto_dispatch": True,
+    }, 201)
+    assert sos["auto_dispatched"] is True
+    e = sos["emergency"]
+    eid = e["id"]
+    assert e["status"] == "dispatched"
+    assert e["fleet_uid"] == "amb"
+    assert e["assignment_status"] == "ASSIGNED"
+    assert e["recommended_hospital"]["name"] == "City Heart Hospital"
+
+    # Alpha-1 declines (with auto_dispatch enabled via admin config) -> automatically re-routes to Bravo-2 (amb2)
+    call(c, "patch", "/api/admin/config", H("boss"), {"auto_dispatch": True}, 200)
+    reroute = call(c, "post", f"/api/emergencies/{eid}/fleet-decline", H("amb"), {"reason": "Mechanical fault"}, 200)
+    assert reroute["rerouted"] is True
+    assert reroute["emergency"]["fleet_uid"] == "amb2"
+    assert backend.db.data["ambulances"]["amb"]["status"] == "AVAILABLE"
+
+    # Bravo-2 sends real GPS update -> syncs onto the active emergency
+    call(c, "post", "/api/fleets/me/location", H("amb2"), {"lat": 26.851, "lng": 80.949}, 200)
+    updated = call(c, "get", f"/api/emergencies/{eid}", H("vic"), expect=200)["emergency"]
+    assert updated["fleet_lat"] == 26.851 and updated["fleet_lng"] == 80.949
+
+
+def test_broadcast_first_accept_wins_race(env):
+    c, _, _, _ = env
+    register_all(c)
+    call(c, "post", "/api/auth/register", H("amb2"), {
+        "role": "fleet", "name": "Vikram", "phone": "9876500009",
+        "callsign": "Bravo-2", "vehicle_type": "bls", "plate": "UP32XY9999",
+    }, 201)
+    call(c, "post", "/api/auth/register", H("hosp3"), {
+        "role": "hospital", "name": "Dr Sen", "phone": "9876500010",
+        "hospital_name": "Metro ER", "beds_total": 10, "lat": 26.852, "lng": 80.950,
+    }, 201)
+    call(c, "patch", "/api/fleets/me", H("amb"), {"lat": 26.847, "lng": 80.946, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/fleets/me", H("amb2"), {"lat": 26.860, "lng": 80.960, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp"), {"lat": 26.86, "lng": 80.94, "beds_available": 6}, 200)
+
+    # Broadcast SOS alerts both ambulances and both hospitals
+    sos = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "cardiac", "severity": "critical", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Cardiac emergency",
+    }, 201)
+    eid = sos["emergency"]["id"]
+    assert sos["ambulances_notified"] == 2 and sos["hospitals_notified"] == 2
+
+    # First ambulance accepts -> wins; second ambulance gets 409
+    call(c, "post", f"/api/emergencies/{eid}/fleet-respond", H("amb2"), {"action": "reject"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/fleet-respond", H("amb"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/fleet-respond", H("amb2"), {"action": "accept"}, 409)
+
+    # First hospital accepts -> wins; second hospital gets 409
+    call(c, "post", f"/api/emergencies/{eid}/hospital-respond", H("hosp3"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/hospital-respond", H("hosp"), {"action": "accept"}, 409)
+    assert call(c, "get", f"/api/emergencies/{eid}", H("vic"), expect=200)["emergency"]["hospital_uid"] == "hosp3"
+

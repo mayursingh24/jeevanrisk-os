@@ -1,0 +1,335 @@
+// Tiny DOM helpers. No framework: h("div", {class: "x"}, child, child) builds an element.
+export function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false || k === "value") continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k === "checked") el.checked = !!v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  const add = (k) => {
+    if (k == null || k === false) return;
+    if (Array.isArray(k)) k.forEach(add);
+    else el.append(k.nodeType ? k : document.createTextNode(String(k)));
+  };
+  kids.forEach(add);
+  if (attrs && attrs.value != null) el.value = attrs.value;
+  return el;
+}
+
+export function toast(msg, kind = "") {
+  const t = h("div", { class: "toast " + kind }, msg);
+  document.getElementById("toasts").append(t);
+  setTimeout(() => t.remove(), kind === "error" ? 7000 : 3500);
+}
+
+export async function run(btn, fn, okMsg, errEl) {
+  if (btn) btn.disabled = true;
+  if (errEl) errEl.textContent = "";
+  try {
+    const r = await fn();
+    if (okMsg) toast(okMsg);
+    return r === undefined ? true : r;
+  } catch (e) {
+    if (errEl) errEl.textContent = e.message;
+    else toast(e.message || "Something went wrong", "error");
+    return null;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+export const btn = (label, onclick, cls = "") => h("button", { type: "button", class: "btn " + cls, onclick }, label);
+
+export function field(label, control, hint) {
+  const id = "f" + Math.random().toString(36).slice(2, 8);
+  if (control.tagName) control.id = control.id || id;
+  return h("div", { class: "field" }, h("label", { for: control.id }, label), control, hint && h("span", { class: "hint" }, hint));
+}
+
+export function chips({ name, options, value, multi = false, cls = () => "" }) {
+  const type = multi ? "checkbox" : "radio";
+  const sel = new Set([].concat(value ?? []));
+  const el = h("div", { class: "chips", role: multi ? "group" : "radiogroup" },
+    options.map(([v, label]) => h("label", { class: "chip " + cls(v) },
+      h("input", { type, name, value: v, checked: sel.has(v) }), h("span", {}, label))));
+  return {
+    el,
+    get() {
+      const on = [...el.querySelectorAll("input:checked")].map((i) => i.value);
+      return multi ? on : on[0] || null;
+    },
+  };
+}
+
+export function confirmDialog({ title, message, confirmLabel = "Confirm", danger = false }) {
+  return new Promise((resolve) => {
+    const overlay = h("div", { class: "modal-backdrop", role: "dialog", "aria-modal": "true" });
+    const close = (ans) => { overlay.remove(); resolve(ans); };
+    overlay.append(h("div", { class: "panel modal-card" },
+      h("h2", {}, title),
+      h("p", {}, message),
+      h("div", { class: "row", style: "justify-content:flex-end;margin-top:1rem" },
+        h("button", { type: "button", class: "btn", onclick: () => close(false) }, "Cancel"),
+        h("button", { type: "button", class: "btn " + (danger ? "danger" : "primary"), onclick: () => close(true) }, confirmLabel))));
+    document.body.append(overlay);
+  });
+}
+
+export const STATUS = {
+  reported: "Reported",
+  dispatched: "Ambulance Assigned",
+  on_scene: "On Scene",
+  transporting: "Transporting",
+  handed_over: "Handed Over",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+export const FLOW = ["reported", "dispatched", "on_scene", "transporting", "handed_over", "completed"];
+export const ASSIGN = {
+  ASSIGNED: "Assigned",
+  EN_ROUTE: "En Route",
+  ON_SCENE: "On Scene",
+  PATIENT_PICKED_UP: "Patient Picked Up",
+  EN_ROUTE_TO_HOSPITAL: "En Route to Hospital",
+  COMPLETED: "Completed",
+};
+export const SEV = { low: "Low", moderate: "Moderate", high: "High", critical: "Critical" };
+
+export const sevBadge = (s) => h("span", { class: "sev sev-" + s }, SEV[s] || s);
+
+export function tracker(e) {
+  if (e.status === "cancelled") return h("p", {}, h("span", { class: "tag bad" }, "Cancelled"));
+  const now = FLOW.indexOf(e.status);
+  return h("ol", { class: "tracker", "aria-label": "Progress" }, FLOW.map((s, i) =>
+    h("li", { class: i < now ? "done" : i === now ? "now" : "", "aria-current": i === now ? "step" : null },
+      h("span", { class: "dot" }), STATUS[s])));
+}
+
+export function ago(ms) {
+  if (!ms) return "";
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 45) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return new Date(ms).toLocaleDateString();
+}
+export const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+export const telLink = (p) => h("a", { href: "tel:" + String(p).replace(/[^+\d]/g, "") }, p);
+
+export function act(label, cls, fn, okMsg) {
+  const b = h("button", { type: "button", class: "btn " + cls, onclick: () => run(b, fn, okMsg) }, label);
+  return b;
+}
+
+const kept = new Map();
+export const keep = (key, build) => { if (!kept.has(key)) kept.set(key, build()); return kept.get(key); };
+export const forget = (key) => kept.delete(key);
+
+export function svgIcon(d, size = 16) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const p = document.createElementNS(ns, "path");
+  p.setAttribute("d", d);
+  svg.append(p);
+  return svg;
+}
+
+// Card-splitting accordion (Vanilla JS + CSS grid-template-rows spring transition)
+export function splitAccordion(items, defaultOpenId = null) {
+  let openId = defaultOpenId;
+  const wrap = h("div", { class: "split-acc" });
+
+  function render() {
+    wrap.replaceChildren(...items.map((item) => {
+      const isOpen = item.id === openId;
+      const trigger = h("button", {
+        type: "button",
+        class: "split-trigger",
+        "aria-expanded": String(isOpen),
+        onclick: () => { openId = isOpen ? null : item.id; render(); },
+      },
+      h("span", { class: "lead" },
+        h("span", { class: "ico" }, svgIcon(item.iconPath)),
+        h("span", {}, item.title)),
+      h("span", { class: "chev" }, svgIcon("M6 9l6 6 6-6", 16)));
+
+      return h("div", { class: "split-item" + (isOpen ? " open" : "") },
+        trigger,
+        h("div", { class: "split-body-wrap" },
+          h("div", { class: "split-body" },
+            h("div", { class: "split-body-inner" }, item.content))));
+    }));
+  }
+  render();
+  return wrap;
+}
+
+// Stepped Run Action Button: cycles through steps while executing an async action
+export function runActionButton({ label, type = "button", cls = "primary", steps = [], fn, okMsg, errEl }) {
+  const b = h("button", { type, class: "btn run-btn " + cls }, label);
+
+  async function execute(ev) {
+    if (type === "submit") ev.preventDefault();
+    if (b.disabled) return;
+    b.disabled = true;
+    b.classList.add("running");
+    if (errEl) errEl.textContent = "";
+
+    let idx = 0;
+    const showStep = () => {
+      const s = steps[idx] || { label: "Processing..." };
+      b.replaceChildren(h("span", { class: "step-pill" },
+        s.iconPath ? svgIcon(s.iconPath, 16) : h("span", { class: "step-dot" }),
+        h("span", {}, s.label)));
+    };
+    let timer = null;
+    if (steps.length) {
+      showStep();
+      timer = setInterval(() => {
+        if (idx < steps.length - 1) { idx += 1; showStep(); }
+      }, 650);
+    }
+
+    try {
+      const r = await fn(ev);
+      if (okMsg) toast(okMsg);
+      return r === undefined ? true : r;
+    } catch (e) {
+      if (errEl) errEl.textContent = e.message;
+      else toast(e.message || "Something went wrong", "error");
+      return null;
+    } finally {
+      clearInterval(timer);
+      b.classList.remove("running");
+      b.disabled = false;
+      b.textContent = label;
+    }
+  }
+
+  if (type === "button") b.addEventListener("click", execute);
+  return { el: b, execute };
+}
+
+// Collapsible ActivitiesCard (Vanilla JS + CSS grid-template-rows spring transition)
+export function activitiesCard({ headerIconPath, title, subtitle, activities = [], emptyText = "No activities yet.", defaultOpen = true, fullWidth = false, headerRight = null }) {
+  let open = defaultOpen;
+  const bellPath = headerIconPath || "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0";
+  const card = h("div", { class: "act-card" + (open ? " open" : "") + (fullWidth ? " full" : "") });
+
+  const toggleBtn = h("button", {
+    type: "button",
+    class: "act-head",
+    "aria-expanded": String(open),
+    onclick: () => {
+      open = !open;
+      card.classList.toggle("open", open);
+      toggleBtn.setAttribute("aria-expanded", String(open));
+    },
+  },
+  h("span", { class: "act-head-left" },
+    h("span", { class: "act-bell-badge" }, svgIcon(bellPath, 22)),
+    h("span", {},
+      h("h2", { style: "font-size:1.1rem" }, title),
+      h("span", { class: "muted small" }, subtitle))),
+  h("span", { class: "act-chev" }, svgIcon("M6 9l6 6 6-6", 16)));
+
+  const list = activities.length
+    ? h("ul", { class: "act-list" }, activities.map((a) =>
+      h("li", {
+        class: "act-row" + (a.unread ? " unread" : ""),
+        onclick: a.onClick || null,
+      },
+      h("div", { class: "act-row-left" },
+        h("span", { class: "act-ico" }, svgIcon(a.iconPath || "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", 18)),
+        h("div", {},
+          h("strong", {}, a.title),
+          a.desc ? h("div", { class: "small muted" }, a.desc) : null)),
+      h("span", { class: "act-time" }, a.time || ""))))
+    : h("p", { class: "empty", style: "margin:0" }, emptyText);
+
+  card.append(
+    h("div", { class: "act-head-wrap" }, toggleBtn, headerRight),
+    h("div", { class: "act-body-wrap" },
+      h("div", { class: "act-body" }, list)));
+
+  return card;
+}
+
+// FluidTabs: pill-shaped tab bar with smooth gliding active pill indicator
+export function fluidTabs({ tabs, value, onChange, fullWidth = false }) {
+  let activeId = value ?? tabs[0]?.id;
+  const pill = h("span", { class: "fluid-pill", "aria-hidden": "true" });
+  const wrap = h("div", { class: "fluid-tabs" + (fullWidth ? " full" : ""), role: "tablist" }, pill);
+  const btns = new Map();
+
+  function positionPill() {
+    const btnEl = btns.get(activeId);
+    if (!btnEl) return;
+    pill.style.width = btnEl.offsetWidth + "px";
+    pill.style.transform = `translateX(${btnEl.offsetLeft}px)`;
+  }
+
+  tabs.forEach((t) => {
+    const b = h("button", {
+      type: "button",
+      role: "tab",
+      class: "fluid-tab",
+      "aria-selected": String(t.id === activeId),
+      onclick: () => {
+        if (activeId === t.id) return;
+        activeId = t.id;
+        btns.forEach((el, id) => el.setAttribute("aria-selected", String(id === activeId)));
+        positionPill();
+        onChange?.(activeId);
+      },
+    }, t.iconPath ? svgIcon(t.iconPath, 17) : null, h("span", {}, t.label));
+    btns.set(t.id, b);
+    wrap.append(b);
+  });
+
+  requestAnimationFrame(positionPill);
+  window.addEventListener("resize", positionPill, { passive: true });
+  return {
+    el: wrap,
+    get: () => activeId,
+    set(id) {
+      activeId = id;
+      btns.forEach((el, k) => el.setAttribute("aria-selected", String(k === activeId)));
+      positionPill();
+    },
+  };
+}
+
+// Pill Switch + Switch12 Preference List
+export function switchControl({ id, checked = false, onChange }) {
+  const input = h("input", { type: "checkbox", id, checked });
+  if (onChange) input.addEventListener("change", () => onChange(input.checked));
+  return {
+    el: h("span", { class: "jr-switch" }, input, h("span", { class: "jr-switch-track" })),
+    input,
+  };
+}
+
+export function switchList(legendText, items) {
+  return h("fieldset", { class: "pref-fieldset" },
+    h("legend", {}, legendText),
+    h("ul", { class: "pref-list" }, items.map((item) => {
+      const sw = switchControl({ id: item.id, checked: item.checked, onChange: item.onChange });
+      return h("li", {},
+        h("label", { class: "pref-row", for: item.id },
+          h("span", { class: "pref-label" },
+            item.iconPath ? svgIcon(item.iconPath, 16) : null,
+            h("span", {}, item.label)),
+          sw.el));
+    })));
+}

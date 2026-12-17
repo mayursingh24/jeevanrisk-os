@@ -1,0 +1,151 @@
+import { api } from "../api.js";
+import { locationPicker } from "../geo.js";
+import { app } from "../state.js";
+import { data } from "../store.js";
+import { act, ago, chips, field, forget, h, keep, run, switchControl } from "../ui.js";
+import { board, handoverSummary, isOpen } from "./board.js";
+
+export const hospitalViews = [
+  { key: "incoming", title: "Incoming", render: incoming },
+  { key: "capacity", title: "Capacity & Facilities", render: capacity },
+];
+
+function incoming() {
+  const p = app.profile || {};
+  const bedsTag = h("span", { class: "tag num" }, `Beds: ${p.beds_available ?? 0}/${p.beds_total ?? 0}`);
+  const icuTag = h("span", { class: "tag num" }, `ICU: ${p.icu_available ?? 0}/${p.icu_total ?? 0}`);
+  const statusMsg = h("span", { class: "small muted" }, p.accepting ? "ER live — receiving alerts" : "ER paused");
+
+  const sw = switchControl({
+    id: "hosp-live-accept",
+    checked: Boolean(p.accepting),
+    onChange: async (on) => {
+      try {
+        const r = await api("/hospitals/me", { method: "PATCH", body: { accepting: on, er_status: on ? "open" : "diverting" } });
+        if (r?.profile) app.profile = r.profile;
+        statusMsg.textContent = on ? "ER live — receiving alerts" : "ER paused (diverting)";
+      } catch (err) {
+        sw.input.checked = !on;
+        statusMsg.textContent = err.message;
+      }
+    },
+  });
+
+  async function adjustBed(fieldKey, delta) {
+    const cur = app.profile?.[fieldKey] ?? 0;
+    const maxVal = fieldKey === "beds_available" ? (app.profile?.beds_total ?? 5000) : (app.profile?.icu_total ?? 1000);
+    const next = Math.max(0, Math.min(maxVal, cur + delta));
+    const r = await api("/hospitals/me", { method: "PATCH", body: { [fieldKey]: next } });
+    if (r?.profile) {
+      app.profile = r.profile;
+      bedsTag.textContent = `Beds: ${r.profile.beds_available}/${r.profile.beds_total}`;
+      icuTag.textContent = `ICU: ${r.profile.icu_available}/${r.profile.icu_total}`;
+    }
+  }
+
+  const liveBar = h("div", { class: "panel row", style: "justify-content:space-between" },
+    h("div", { class: "row" },
+      h("label", { class: "toggle", for: "hosp-live-accept" }, sw.el, h("strong", {}, "Accepting Patients")),
+      bedsTag,
+      act("-1 Bed", "sm", () => adjustBed("beds_available", -1)),
+      act("+1 Bed", "sm", () => adjustBed("beds_available", 1)),
+      icuTag,
+      act("-1 ICU", "sm", () => adjustBed("icu_available", -1)),
+      act("+1 ICU", "sm", () => adjustBed("icu_available", 1))),
+    statusMsg);
+
+  const b = board({
+    pick: (es) => es.filter((e) => ((e.hospital_uid === app.user.uid) || (e.notified_hospital_uids?.includes(app.user.uid) && !e.hospital_uid && !(e.declined_hospital_uids || []).includes(app.user.uid))) && isOpen(e)),
+    empty: "No active SOS alerts or incoming patients. Keep Accepting Patients on above to receive alerts in real time.",
+    actions: (e) => {
+      if (!e.hospital_uid) {
+        return [h("section", { class: "sub" },
+          h("h3", {}, "Emergency broadcast"),
+          h("p", {}, "Accept to reserve a bed and confirm ER readiness for this emergency. First hospital to accept becomes the destination."),
+          h("div", { class: "row" },
+            act("Accept & Reserve Bed", "primary", () => api(`/emergencies/${e.id}/hospital-respond`, { method: "POST", body: { action: "accept" } }), "Hospital confirmed for incoming patient"),
+            act("Decline", "", () => api(`/emergencies/${e.id}/hospital-respond`, { method: "POST", body: { action: "reject" } }), "Declined")))];
+      }
+      const ho = e.handover_id ? data.hospital_handovers[e.handover_id] : null;
+      if (!ho) return [h("p", { class: "muted" }, "You are the confirmed destination hospital. The crew's handover summary appears here once sent.")];
+      const parts = [h("section", { class: "sub" }, h("h3", {}, "Patient handover"), handoverSummary(ho))];
+      if (ho.status === "sent") parts.push(h("section", { class: "sub" }, keep("ho:" + ho.id, () => respond(ho))));
+      else {
+        parts.push(h("section", { class: "sub" },
+          h("p", {}, h("span", { class: "tag good" }, "Accepted " + ago(ho.responded_ms)), " ",
+            ho.patient_status ? h("span", { class: "tag" }, ho.patient_status.replace("_", " ")) : null),
+          h("div", { class: "row" },
+            [
+              ["ARRIVED_AT_ER", "Arrived at ER"],
+              ["ADMITTED", "Admitted"],
+              ["IN_TREATMENT", "In Treatment"],
+              ["STABILIZED", "Stabilized"],
+              ["DISCHARGED", "Discharged"],
+            ].map(([code, label]) => act(label, ho.patient_status === code ? "primary sm" : "sm",
+              () => api(`/handovers/${ho.id}/status`, { method: "POST", body: { patient_status: code } }), "Status updated to " + label)))));
+      }
+      return parts;
+    },
+  });
+  return { el: h("div", {}, liveBar, b.el), update: b.update };
+}
+
+function respond(ho) {
+  const note = h("input", { type: "text", maxlength: 300, placeholder: "Reason (required when declining)" });
+  const err = h("p", { class: "error", role: "alert" });
+  const send = (action) => async () => {
+    if (action === "decline" && !note.value.trim()) { err.textContent = "Give a reason so the crew can choose another hospital."; return; }
+    const r = await api(`/handovers/${ho.id}/respond`, { method: "POST", body: { action, note: note.value } });
+    forget("ho:" + ho.id);
+    return r;
+  };
+  return h("div", {}, field("Note to the crew", note), err, h("div", { class: "row" },
+    act("Accept patient", "primary", send("accept"), "Accepted. One bed was removed from your count."),
+    act("Decline", "", send("decline"), "Declined")));
+}
+
+function capacity() {
+  const p = app.profile;
+  const loc = locationPicker(p, {});
+  const total = h("input", { type: "number", min: 0, max: 5000, value: p.beds_total });
+  const free = h("input", { type: "number", min: 0, max: 5000, value: p.beds_available });
+  const icuTotal = h("input", { type: "number", min: 0, max: 1000, value: p.icu_total ?? 0 });
+  const icuFree = h("input", { type: "number", min: 0, max: 1000, value: p.icu_available ?? 0 });
+  const er = h("select", { value: p.er_status }, app.meta.erStatuses.map((s) => h("option", { value: s }, { open: "Open", busy: "Busy: expect delays", diverting: "Diverting: not taking new patients" }[s])));
+  const level = h("select", { value: String(p.capability_level) }, [["1", "Level 1: clinic or basic care"], ["2", "Level 2: general hospital"], ["3", "Level 3: tertiary or trauma centre"]].map(([v, l]) => h("option", { value: v }, l)));
+  const accepting = h("input", { type: "checkbox", checked: p.accepting });
+  const spec = chips({ name: "spec", multi: true, value: p.specialties, options: app.meta.specialties.map((s) => [s, s]) });
+  const fac = chips({ name: "fac", multi: true, value: p.facilities || [], options: Object.entries(app.meta.facilities || {}) });
+  const name = h("input", { type: "text", value: p.name, maxlength: 120 });
+  const address = h("input", { type: "text", value: p.address || "", maxlength: 200 });
+  const err = h("p", { class: "error", role: "alert" });
+  const save = h("button", { type: "submit", class: "btn primary" }, "Save capacity");
+  const form = h("form", {
+    class: "panel",
+    onsubmit: async (ev) => {
+      ev.preventDefault();
+      const body = {
+        name: name.value, address: address.value, beds_total: total.value, beds_available: free.value,
+        icu_total: icuTotal.value, icu_available: icuFree.value,
+        er_status: er.value, capability_level: level.value, accepting: accepting.checked,
+        specialties: spec.get(), facilities: fac.get(),
+      };
+      const pos = loc.get();
+      if (pos) Object.assign(body, pos);
+      const r = await run(save, () => api("/hospitals/me", { method: "PATCH", body }), "Capacity saved", err);
+      if (r && r.profile) app.profile = r.profile;
+    },
+  },
+  h("h2", {}, "Emergency department capacity"),
+  h("p", {}, p.verified ? h("span", { class: "tag good" }, "Verified Hospital") : h("span", { class: "tag warn" }, "Unverified — pending admin verification")),
+  h("p", { class: "muted" }, `Dispatchers see this when choosing a hospital. Last saved ${ago(p.updated_ms)}. Update it whenever beds or status change.`),
+  h("div", { class: "grid2" },
+    field("Total beds", total), field("Beds free now", free),
+    field("Total ICU beds", icuTotal), field("ICU beds free now", icuFree),
+    field("Emergency department", er), field("Capability", level)),
+  h("label", { class: "toggle field" }, accepting, h("span", {}, "Accepting ambulance patients")),
+  h("fieldset", {}, h("legend", { class: "legend" }, "Specialties available now"), spec.el),
+  h("fieldset", {}, h("legend", { class: "legend" }, "Available facilities"), fac.el),
+  field("Hospital name", name), field("Address", address), loc.el, err, save);
+  return { el: form };
+}

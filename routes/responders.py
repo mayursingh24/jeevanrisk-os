@@ -1,0 +1,239 @@
+"""Volunteers, ambulances and hospitals manage themselves; dispatch and full ambulance lifecycle."""
+from flask import Blueprint, g, request
+
+from auth import require_auth
+from constants import (ASSIGNMENT_FLOW, ER_STATUSES, EMERGENCY_STATUS_FOR, HOSPITAL_FACILITIES,
+                       NEXT_STEP, OPEN_STATUSES, SPECIALTIES, STEP_TIMESTAMP, VEHICLE_TYPES, VOLUNTEER_SKILLS)
+from data import (add_event, doc, get_emergency, log_system, notify, query, release_resources, save, save_emergency)
+from services.dispatch import assign_ambulance
+from services.matching import eta_minutes, haversine_km
+from util import (ApiError, body, boolean, choice, new_id, now_ms, number, ok, string_list, text)
+
+bp = Blueprint("responders", __name__, url_prefix="/api")
+
+
+def _location(b, update):
+    if "lat" in b or "lng" in b:
+        update["lat"] = number(b, "lat", -90, 90, required=True)
+        update["lng"] = number(b, "lng", -180, 180, required=True)
+        update["location_ms"] = now_ms()
+
+
+@bp.patch("/volunteers/me")
+@require_auth("volunteer")
+def update_volunteer():
+    b, v, upd = body(), doc("volunteers", g.uid), {}
+    _location(b, upd)
+    if "skills" in b:
+        upd["skills"] = string_list(b, "skills", VOLUNTEER_SKILLS)
+    if "qualifications" in b:
+        upd["qualifications"] = text(b, "qualifications", 200)
+    if "available" in b:
+        want = boolean(b, "available")
+        if want and (upd.get("lat", v.get("lat")) is None):
+            raise ApiError("Share your location before going available", 409)
+        upd["available"] = want
+    save("volunteers", g.uid, upd)
+    return ok({"profile": doc("volunteers", g.uid)})
+
+
+@bp.patch("/fleets/me")
+@require_auth("fleet")
+def update_fleet():
+    b, f, upd = body(), doc("ambulances", g.uid), {}
+    _location(b, upd)
+    if "status" in b:
+        if f.get("active_assignment"):
+            raise ApiError("Finish the current assignment before changing status", 409)
+        upd["status"] = choice(b, "status", ("AVAILABLE", "OFFLINE"))
+        if upd["status"] == "AVAILABLE" and upd.get("lat", f.get("lat")) is None:
+            raise ApiError("Share the vehicle location before going available", 409)
+    if "callsign" in b:
+        upd["callsign"] = text(b, "callsign", 30, required=True)
+    if "plate" in b:
+        upd["plate"] = text(b, "plate", 20, required=True).upper()
+    if "driver_name" in b:
+        upd["driver_name"] = text(b, "driver_name", 80, required=True)
+    if "vehicle_type" in b:
+        upd["vehicle_type"] = choice(b, "vehicle_type", VEHICLE_TYPES)
+    save("ambulances", g.uid, upd)
+    # Sync live ambulance GPS location onto its active emergency if assigned
+    if "lat" in upd and f.get("active_assignment"):
+        active_es = [x for x in query("emergencies", ("fleet_uid", "==", g.uid)) if x["status"] in OPEN_STATUSES]
+        for active_e in active_es:
+            active_e.update(
+                fleet_lat=upd["lat"],
+                fleet_lng=upd["lng"],
+                fleet_location_ms=upd["location_ms"],
+                eta_min=eta_minutes(haversine_km(active_e["lat"], active_e["lng"], upd["lat"], upd["lng"])),
+            )
+            save_emergency(active_e)
+    return ok({"profile": doc("ambulances", g.uid)})
+
+
+@bp.post("/fleets/me/location")
+@require_auth("fleet")
+def update_fleet_location():
+    """Live GPS telemetry update from an active ambulance device."""
+    b = body()
+    lat = number(b, "lat", -90, 90, required=True)
+    lng = number(b, "lng", -180, 180, required=True)
+    ts = now_ms()
+    save("ambulances", g.uid, {"lat": lat, "lng": lng, "location_ms": ts})
+    for active_e in query("emergencies", ("fleet_uid", "==", g.uid)):
+        if active_e["status"] in OPEN_STATUSES:
+            active_e.update(
+                fleet_lat=lat,
+                fleet_lng=lng,
+                fleet_location_ms=ts,
+                eta_min=eta_minutes(haversine_km(active_e["lat"], active_e["lng"], lat, lng)),
+            )
+            save_emergency(active_e)
+    return ok({"lat": lat, "lng": lng, "location_ms": ts})
+
+
+@bp.patch("/hospitals/me")
+@require_auth("hospital")
+def update_hospital():
+    b, h, upd = body(), doc("hospitals", g.uid), {}
+    _location(b, upd)
+    if "name" in b:
+        upd["name"] = text(b, "name", 120, required=True)
+    if "address" in b:
+        upd["address"] = text(b, "address", 200)
+    if "specialties" in b:
+        upd["specialties"] = string_list(b, "specialties", SPECIALTIES)
+    if "facilities" in b:
+        upd["facilities"] = string_list(b, "facilities", HOSPITAL_FACILITIES)
+    if "er_status" in b:
+        upd["er_status"] = choice(b, "er_status", ER_STATUSES)
+    if "accepting" in b:
+        upd["accepting"] = boolean(b, "accepting")
+    if "capability_level" in b:
+        upd["capability_level"] = number(b, "capability_level", 1, 3, required=True, integer=True)
+
+    total = number(b, "beds_total", 0, 5000, integer=True) if "beds_total" in b else h.get("beds_total", 0)
+    free = number(b, "beds_available", 0, 5000, integer=True) if "beds_available" in b else h.get("beds_available", 0)
+    if free > total:
+        raise ApiError("Available beds cannot exceed total beds")
+
+    icu_total = number(b, "icu_total", 0, 1000, integer=True) if "icu_total" in b else h.get("icu_total", 0)
+    icu_free = number(b, "icu_available", 0, 1000, integer=True) if "icu_available" in b else h.get("icu_available", 0)
+    if icu_free > icu_total:
+        raise ApiError("Available ICU beds cannot exceed total ICU beds")
+    if icu_total > total:
+        raise ApiError("Total ICU beds cannot exceed total hospital beds")
+
+    upd.update(beds_total=total, beds_available=free, icu_total=icu_total, icu_available=icu_free, updated_ms=now_ms())
+    save("hospitals", g.uid, upd)
+    return ok({"profile": doc("hospitals", g.uid)})
+
+
+@bp.get("/hospitals")
+@require_auth("admin", "fleet", "volunteer")
+def list_hospitals():
+    return ok({"hospitals": query("hospitals")})
+
+
+@bp.get("/fleets")
+@require_auth("admin")
+def list_fleets():
+    return ok({"fleets": query("ambulances")})
+
+
+@bp.get("/volunteers")
+@require_auth("admin")
+def list_volunteers():
+    return ok({"volunteers": query("volunteers")})
+
+
+# ---- dispatch & lifecycle -----------------------------------------------------------------
+
+@bp.post("/emergencies/<eid>/assign")
+@require_auth("admin", "fleet")
+def assign(eid):
+    """Admin picks a vehicle; a fleet operator can claim a call for their own vehicle."""
+    e = get_emergency(eid)
+    uid = g.uid if g.user["role"] == "fleet" else choice(body(), "fleet_uid", [f["uid"] for f in query("ambulances")])
+    assign_ambulance(e, doc("ambulances", uid), g.user["name"], auto=False)
+    return ok({"emergency": e})
+
+
+@bp.post("/emergencies/<eid>/destination")
+@require_auth("admin", "fleet")
+def destination(eid):
+    e = get_emergency(eid)
+    if g.user["role"] == "fleet" and e.get("fleet_uid") != g.uid:
+        raise ApiError("This call is not assigned to you", 403)
+    if e["status"] not in OPEN_STATUSES or not e.get("fleet_uid"):
+        raise ApiError("Assign an ambulance first", 409)
+    if e.get("handover_status") in ("sent", "accepted"):
+        raise ApiError("A handover is already in progress for this hospital", 409)
+    h = doc("hospitals", choice(body(), "hospital_uid", [x["uid"] for x in query("hospitals")]))
+    if not h.get("accepting", True) or h.get("er_status") == "diverting":
+        raise ApiError("That hospital is not accepting patients right now", 409)
+    if h.get("beds_available", 0) <= 0:
+        raise ApiError("That hospital reports no free beds. Ask them to update capacity, or choose another.", 409)
+    e.update(
+        hospital_uid=h["uid"],
+        hospital_name=h["name"],
+        hospital_address=h.get("address", ""),
+        hospital_phone=h.get("phone", ""),
+        hospital_lat=h.get("lat"),
+        hospital_lng=h.get("lng"),
+    )
+    add_event(e, f"Destination set: {h['name']}", g.user["name"])
+    save_emergency(e)
+    save("fleet_assignments", e["assignment_id"], {"hospital_uid": h["uid"], "updated_ms": now_ms()})
+    notify(h["uid"], "inbound_patient", "Patient inbound", f"{e['id']} ({e['severity']}) is heading to you.", eid)
+    return ok({"emergency": e})
+
+
+@bp.post("/emergencies/<eid>/advance")
+@require_auth("admin", "fleet")
+def advance(eid):
+    """ASSIGNED -> EN_ROUTE -> ON_SCENE -> PATIENT_PICKED_UP -> EN_ROUTE_TO_HOSPITAL -> COMPLETED."""
+    return _advance(get_emergency(eid), request.get_json(silent=True) or {})
+
+
+def _advance(e, b):
+    if g.user["role"] == "fleet" and e.get("fleet_uid") != g.uid:
+        raise ApiError("This call is not assigned to you", 403)
+    cur = e.get("assignment_status")
+    if not cur:
+        raise ApiError("No ambulance is assigned yet", 409)
+    nxt = NEXT_STEP.get(cur)
+    if not nxt:
+        raise ApiError("This assignment is already complete", 409)
+
+    reason = text(b, "reason", 300)
+    if b.get("no_transport") is True and cur in ("ON_SCENE", "PATIENT_PICKED_UP"):
+        if not reason:
+            raise ApiError("Give a reason when no patient is transported")
+        nxt = "EN_ROUTE_TO_HOSPITAL"
+        e["no_transport_reason"] = reason
+    if nxt == "PATIENT_PICKED_UP" and not e.get("hospital_uid"):
+        raise ApiError("Choose a destination hospital before marking the patient picked up", 409)
+    if nxt == "EN_ROUTE_TO_HOSPITAL" and "no_transport_reason" not in e:
+        ho = doc("hospital_handovers", e["handover_id"]) if e.get("handover_id") else None
+        if not ho or ho["status"] != "accepted":
+            raise ApiError("The hospital has not accepted the handover yet. If no patient was transported, record a reason.", 409)
+
+    ts = now_ms()
+    a = doc("fleet_assignments", e["assignment_id"])
+    history = a.get("history", []) + [{"status": nxt, "ms": ts}]
+    save("fleet_assignments", e["assignment_id"], {"status": nxt, "history": history, "updated_ms": ts})
+    e["assignment_status"] = nxt
+    e[STEP_TIMESTAMP[nxt]] = ts
+    if nxt in EMERGENCY_STATUS_FOR:
+        e["status"] = EMERGENCY_STATUS_FOR[nxt]
+    add_event(e, f"Ambulance status: {nxt.replace('_', ' ')}", g.user["name"])
+
+    if nxt == "COMPLETED":
+        release_resources(e, fleet_status="AVAILABLE")
+        notify(e["reporter_uid"], "completed", "Emergency closed", f"{e['id']} has been completed.", e["id"])
+        log_system("emergency_completed", g.uid, g.user["role"], e["id"])
+    else:
+        save("ambulances", e["fleet_uid"], {"status": nxt})
+    save_emergency(e)
+    return ok({"emergency": e})
