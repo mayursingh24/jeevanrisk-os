@@ -146,17 +146,43 @@ export function renderShell() {
   });
   window.addEventListener("resize", syncNavPill, { passive: true });
 
+  function playAlertTone() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.28);
+    } catch {
+      // Ignore autoplay restrictions before user interaction
+    }
+  }
+
   const unread = () => Object.values(data.notifications).filter((n) => !n.read).sort((a, b) => b.created_ms - a.created_ms);
   function drawBell() {
     const u = unread();
-    bellBtn.replaceChildren("Alerts", u.length ? h("span", { class: "count" }, String(u.length)) : null);
+    if (u.length) bellBtn.replaceChildren("Alerts", h("span", { class: "count" }, String(u.length)));
+    else bellBtn.textContent = "Alerts";
+    let played = false;
     for (const n of u) {
       const toastsOn = localStorage.getItem("jr_notifications") !== "0";
-      if (!seen.has(n.id) && seeded && toastsOn) toast(`${n.title}: ${n.body}`);
+      if (!seen.has(n.id) && seeded && toastsOn) {
+        toast(`${n.title}: ${n.body}`);
+        if (!played) { played = true; playAlertTone(); }
+      }
       seen.add(n.id);
     }
     if (!panel.hidden) drawPanel();
   }
+  drawBell();
   function drawPanel() {
     const all = Object.values(data.notifications).sort((a, b) => b.created_ms - a.created_ms).slice(0, 15);
     const uCount = unread().length;
