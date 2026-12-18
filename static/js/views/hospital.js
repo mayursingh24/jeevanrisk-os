@@ -61,14 +61,17 @@ function incoming() {
       act("+1 ICU", "sm", () => adjustBed("icu_available", 1))),
     statusMsg);
 
+  const FIVE_MIN_MS = 5 * 60 * 1000;
   const b = board({
-    pick: (es) => es.filter((e) => (
-      e.hospital_uid === app.user.uid ||
-      (!e.hospital_uid && !(e.declined_hospital_uids || []).includes(app.user.uid) && (
-        e.notified_hospital_uids?.includes(app.user.uid) ||
-        (app.profile?.accepting !== false && app.profile?.er_status !== "diverting" && ["reported", "dispatched", "on_scene", "transporting"].includes(e.status))
-      ))
-    ) && isOpen(e)),
+    pick: (es) => es.filter((e) => {
+      if (!isOpen(e)) return false;
+      if (e.hospital_uid === app.user.uid) return true;
+      if (e.hospital_uid) return false;
+      if ((e.declined_hospital_uids || []).includes(app.user.uid)) return false;
+      if (app.profile?.accepting === false || app.profile?.er_status === "diverting") return false;
+      const isFresh = e.created_ms && (Date.now() - e.created_ms <= FIVE_MIN_MS);
+      return isFresh && (e.notified_hospital_uids?.includes(app.user.uid) || ["reported", "dispatched", "on_scene", "transporting"].includes(e.status));
+    }),
     empty: "No active SOS alerts or incoming patients. Keep Accepting Patients on above to receive alerts in real time.",
     actions: (e) => {
       const prepBrief = h("section", { class: "banner" },

@@ -62,11 +62,20 @@ function dispatch() {
       h("span", { class: "tag" }, p.plate || "")),
     dutyText);
 
+  const FIVE_MIN_MS = 5 * 60 * 1000;
+  const TWO_HR_MS = 2 * 60 * 60 * 1000;
   const b = board({
     pick: (es) => {
-      const mine = es.filter((e) => e.fleet_uid === app.user.uid && isOpen(e));
+      const mine = es.filter((e) => e.fleet_uid === app.user.uid && isOpen(e)
+        && e.assignment_status !== "TIMED_OUT"
+        && !(e.dispatched_ms && (Date.now() - e.dispatched_ms >= TWO_HR_MS)));
       if (mine.length) return mine;
-      return es.filter((e) => e.status === "reported" && !(e.declined_fleet_uids || []).includes(app.user.uid) && isOpen(e));
+      if (app.profile?.status === "OFFLINE") return [];
+      return es.filter((e) => e.status === "reported"
+        && !e.fleet_uid
+        && !(e.declined_fleet_uids || []).includes(app.user.uid)
+        && e.created_ms && (Date.now() - e.created_ms <= FIVE_MIN_MS)
+        && isOpen(e));
     },
     empty: "No open calls. Switch On Duty above to receive nearby SOS alerts.",
     actions: (e) => {
