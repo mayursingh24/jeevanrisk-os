@@ -48,7 +48,7 @@ export function renderLogin(initialMode = "in", onBack = null) {
   box.replaceChildren(
     onBack ? h("button", { type: "button", class: "btn ghost sm mb-8", onclick: onBack }, svgIcon("M19 12H5M12 19l-7-7 7-7", 16), "Back to home") : null,
     h("h1", {}, "JeevanRisk OS"),
-    h("p", { class: "muted" }, "Emergency response coordination for people, volunteers, ambulances and hospitals."),
+    h("p", { class: "muted" }, "Emergency response coordination for people, ambulances and hospitals."),
     h("div", { style: "margin-bottom:1.1rem" }, tabs.el),
     h("form", { onsubmit: go }, field("Email", email), field("Password", pass), err, submit),
     forgotWrap,
@@ -59,7 +59,6 @@ export function renderLogin(initialMode = "in", onBack = null) {
 
 const ROLE_INFO = {
   victim: ["Emergency Reporter / Victim", "Send an SOS and track emergency response."],
-  volunteer: ["Volunteer Responder", "Receive nearby alerts and submit scene assessments."],
   fleet: ["Ambulance / Fleet Operator", "Accept dispatch calls, update status, and hand over patients."],
   hospital: ["Hospital Staff", "Publish bed & ICU capacity and accept incoming handovers."],
 };
