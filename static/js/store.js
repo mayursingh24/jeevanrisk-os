@@ -30,10 +30,14 @@ async function syncFromApi() {
   } catch { /* ignore transient offline errors */ }
 }
 
+export async function refreshNow() {
+  await syncFromApi();
+}
+
 function ensureApiFallback() {
   if (pollTimer) return;
   syncFromApi();
-  pollTimer = setInterval(syncFromApi, 5000);
+  pollTimer = setInterval(syncFromApi, 3000);
 }
 
 function watch(col, name, filters) {
@@ -56,6 +60,7 @@ export function stopWatching() {
 // Which documents each role may listen to (must match firestore.rules).
 export function startWatching(role, uid) {
   stopWatching();
+  ensureApiFallback();
   watch("notifications", "mine", [["user_uid", "==", uid]]);
   if (role === "victim") watch("emergencies", "mine", [["reporter_uid", "==", uid]]);
   if (role === "volunteer") watch("emergencies", "notified", [["notified_uids", "array-contains", uid]]);
