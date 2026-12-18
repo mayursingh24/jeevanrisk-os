@@ -19,12 +19,13 @@ _GMAPS_HOSTS = {"maps.google.com", "www.google.com", "google.com", "maps.app.goo
 
 
 def _extract_coords_from_url(url_str):
+    decoded = url_str.replace("%2C", ",").replace("%2c", ",")
     for pat in (
         r"@(-?\d+\.\d+),(-?\d+\.\d+)",
-        r"[?&](?:q|ll|query|destination)=(-?\d+\.\d+),(-?\d+\.\d+)",
+        r"[?&](?:q|ll|query|destination|center)=(-?\d+\.\d+),(-?\d+\.\d+)",
         r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)",
     ):
-        m = re.search(pat, url_str)
+        m = re.search(pat, decoded)
         if m:
             lat, lng = float(m.group(1)), float(m.group(2))
             if -90 <= lat <= 90 and -180 <= lng <= 180:
@@ -48,8 +49,13 @@ def geocode_location():
         coords = _extract_coords_from_url(q)
         if not coords:
             try:
-                r = requests.get(q, allow_redirects=True, timeout=8)
-                coords = _extract_coords_from_url(r.url)
+                r = requests.get(
+                    q,
+                    allow_redirects=True,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; JeevanRiskOS/1.0)"},
+                    timeout=8,
+                )
+                coords = _extract_coords_from_url(r.url) or _extract_coords_from_url(r.text[:16000])
             except Exception:
                 coords = None
         if not coords:

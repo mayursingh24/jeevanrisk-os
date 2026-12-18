@@ -70,7 +70,7 @@ export function syncRoleGps() {
 
   watchId = navigator.geolocation.watchPosition((pos) => {
     const now = Date.now();
-    const minGap = mode === "fleet" ? 5000 : 10000;
+    const minGap = mode === "volunteer" ? 10000 : 5000;
     if (now - lastSentMs < minGap) return;
     lastSentMs = now;
 

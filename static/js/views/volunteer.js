@@ -106,7 +106,7 @@ function progressForm(e, mine) {
         const r = await run(saveNote, () => api(`/emergencies/${e.id}/volunteer-progress`, { method: "POST", body: { rescue_progress: note.value.trim() } }), "Rescue progress saved", err);
         if (r) forget("vprog:" + e.id);
       },
-    }, h("div", { style: "flex:1;min-width:200px" }, note), saveNote),
+    }, h("div", { style: "flex:1;min-width:min(200px,100%)" }, note), saveNote),
     err);
 }
 

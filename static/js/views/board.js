@@ -27,6 +27,44 @@ export function board({ pick, empty, actions }) {
       h("span", { class: "muted" }, ago(e.created_ms))));
   }
 
+  function buildPoints(e) {
+    const pNote = e.patient_location_ms ? ` (GPS ${ago(e.patient_location_ms)})` : "";
+    const points = [{ role: "incident", lat: e.lat, lng: e.lng, label: `Patient / Incident ${e.id}${pNote}` }];
+    if (e.fleet_lat != null && e.fleet_lng != null) {
+      points.push({
+        role: "ambulance",
+        lat: e.fleet_lat,
+        lng: e.fleet_lng,
+        label: `Ambulance ${e.fleet_callsign || ""} (GPS ${ago(e.fleet_location_ms)})`,
+      });
+    }
+    if (e.hospital_lat != null && e.hospital_lng != null) {
+      points.push({
+        role: "hospital",
+        lat: e.hospital_lat,
+        lng: e.hospital_lng,
+        label: `Hospital: ${e.hospital_name || "Destination"}`,
+      });
+    }
+    return points;
+  }
+
+  function mapMeta(e) {
+    const ambLive = e.fleet_lat != null;
+    const patLive = Boolean(e.patient_location_ms);
+    const live = Boolean(isOpen(e) && (ambLive || patLive));
+    const who = ambLive && patLive ? "LIVE · Both" : (ambLive ? "LIVE · Ambulance" : "LIVE · Patient");
+    const eta = e.eta_min && ["ASSIGNED", "EN_ROUTE"].includes(e.assignment_status) ? `${who} · ${e.eta_min} min` : who;
+    return {
+      locationName: e.hospital_name
+        ? `${catLabel(e)} to ${e.hospital_name}`
+        : (e.fleet_lat != null ? `Incident and ${e.fleet_callsign || "Ambulance"}` : `${catLabel(e)} Location`),
+      address: e.address || `${e.lat.toFixed(5)}, ${e.lng.toFixed(5)}`,
+      live,
+      liveText: eta,
+    };
+  }
+
   function update() {
     const items = pick(Object.values(data.emergencies)).sort((a, b) => b.created_ms - a.created_ms);
     list.replaceChildren(...(items.length ? items.map(row) : [h("p", { class: "empty" }, empty)]));
@@ -35,53 +73,67 @@ export function board({ pick, empty, actions }) {
     if (!cur) { selected = null; shown = {}; panel.replaceChildren(h("p", { class: "empty" }, "Nothing selected.")); return; }
     if (shown.id === cur.id && shown.ms === cur.updated_ms) return;
     if (typing()) return;
-    shown = { id: cur.id, ms: cur.updated_ms };
-    panel.replaceChildren(detail(cur, actions(cur)));
+
+    const sameStructure = shown.id === cur.id &&
+      shown.status === cur.status &&
+      shown.assign === cur.assignment_status &&
+      shown.hosp === cur.hospital_uid &&
+      shown.mapCard;
+
+    if (sameStructure) {
+      shown.ms = cur.updated_ms;
+      shown.trackerSlot.replaceWith(shown.trackerSlot = tracker(cur));
+      shown.factsSlot.replaceWith(shown.factsSlot = facts(cur));
+      shown.mapCard._mapCtrl?.update(buildPoints(cur), mapMeta(cur));
+      shown.timelineSlot.replaceWith(shown.timelineSlot = timelineSection(cur));
+      return;
+    }
+
+    const mapCard = mapBlock(app.cfg, buildPoints(cur), mapMeta(cur));
+    const trackerSlot = tracker(cur);
+    const factsSlot = facts(cur);
+    const timelineSlot = timelineSection(cur);
+    shown = {
+      id: cur.id,
+      ms: cur.updated_ms,
+      status: cur.status,
+      assign: cur.assignment_status,
+      hosp: cur.hospital_uid,
+      mapCard,
+      trackerSlot,
+      factsSlot,
+      timelineSlot,
+    };
+    panel.replaceChildren(detail(cur, actions(cur), { mapCard, trackerSlot, factsSlot, timelineSlot }));
   }
   return { el: h("div", { class: "board" }, list, panel), update };
 }
 
-function detail(e, actions) {
-  const points = [{ lat: e.lat, lng: e.lng, label: `Incident ${e.id}` }];
-  if (e.fleet_lat != null && e.fleet_lng != null) {
-    points.push({
-      lat: e.fleet_lat,
-      lng: e.fleet_lng,
-      label: `Ambulance ${e.fleet_callsign || ""} (updated ${ago(e.fleet_location_ms)})`,
-    });
-  }
-  if (e.hospital_lat != null && e.hospital_lng != null) {
-    points.push({
-      lat: e.hospital_lat,
-      lng: e.hospital_lng,
-      label: `Hospital: ${e.hospital_name || "Destination"}`,
-    });
-  }
+function timelineSection(e) {
+  return h("section", { class: "sub" },
+    activitiesCard({
+      headerIconPath: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 5v5l3 3",
+      title: `${(e.timeline || []).length} Timeline Events`,
+      subtitle: "Live incident activity log",
+      fullWidth: true,
+      activities: [...(e.timeline || [])].reverse().map((t) => ({
+        iconPath: "M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4L12 14.01l-3-3",
+        title: t.text,
+        desc: t.by ? `Recorded by ${t.by}` : "System event",
+        time: clock(t.ms),
+      })),
+    }));
+}
+
+function detail(e, actions, slots) {
   return h("article", {},
     h("header", {}, h("h2", {}, catLabel(e)), sevBadge(e.severity)),
     h("p", { class: "muted small num" }, `${e.id}, reported ${ago(e.created_ms)}`),
-    tracker(e),
-    facts(e),
-    mapBlock(app.cfg, points, {
-      locationName: e.hospital_name
-        ? `${catLabel(e)} to ${e.hospital_name}`
-        : (e.fleet_lat != null ? `Incident and ${e.fleet_callsign || "Ambulance"}` : `${catLabel(e)} Location`),
-      address: e.address || `${e.lat.toFixed(5)}, ${e.lng.toFixed(5)}`,
-    }),
+    slots.trackerSlot,
+    slots.factsSlot,
+    slots.mapCard,
     ...actions,
-    h("section", { class: "sub" },
-      activitiesCard({
-        headerIconPath: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 5v5l3 3",
-        title: `${(e.timeline || []).length} Timeline Events`,
-        subtitle: "Live incident activity log",
-        fullWidth: true,
-        activities: [...(e.timeline || [])].reverse().map((t) => ({
-          iconPath: "M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4L12 14.01l-3-3",
-          title: t.text,
-          desc: t.by ? `Recorded by ${t.by}` : "System event",
-          time: clock(t.ms),
-        })),
-      })));
+    slots.timelineSlot);
 }
 
 function facts(e) {
@@ -104,7 +156,7 @@ function facts(e) {
   }
   if (e.hospital_name) {
     const hParts = [e.hospital_name, e.hospital_address].filter(Boolean).join(" · ");
-    rows.push(["Hospital", e.hospital_lat != null ? h("span", {}, hParts + " ", h("a", { href: `https://www.openstreetmap.org/directions?to=${e.hospital_lat},${e.hospital_lng}`, target: "_blank", rel: "noopener" }, "Directions")) : hParts]);
+    rows.push(["Hospital", e.hospital_lat != null ? h("span", {}, hParts + " ", h("a", { href: `https://www.google.com/maps/dir/?api=1&destination=${e.hospital_lat},${e.hospital_lng}`, target: "_blank", rel: "noopener noreferrer" }, "Directions")) : hParts]);
   }
   if (e.patient_status) rows.push(["ER admission", e.patient_status.replace("_", " ")]);
   if (e.handover_status) rows.push(["Handover", { sent: "Waiting for hospital", accepted: "Accepted", declined: "Declined: " + (e.handover_note || "no reason given") }[e.handover_status]]);

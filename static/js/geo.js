@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { addBaseTiles } from "./map.js";
 import { h } from "./ui.js";
 
 function position() {
@@ -11,12 +12,13 @@ function position() {
 }
 
 function parseGoogleMapsCoords(raw) {
+  const decoded = raw.replace(/%2C/gi, ",");
   for (const pat of [
     /@(-?\d+\.\d+),(-?\d+\.\d+)/,
-    /[?&](?:q|ll|query|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/,
+    /[?&](?:q|ll|query|destination|center)=(-?\d+\.\d+),(-?\d+\.\d+)/,
     /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
   ]) {
-    const m = raw.match(pat);
+    const m = decoded.match(pat);
     if (m) {
       const a = parseFloat(m[1]), b = parseFloat(m[2]);
       if (a >= -90 && a <= 90 && b >= -180 && b <= 180) return { lat: a, lng: b };
@@ -79,10 +81,7 @@ export function locationPicker(init = {}, { auto = false, allowSearch = true } =
         const startLat = parseFloat(lat.value) || 26.8467;
         const startLng = parseFloat(lng.value) || 80.9462;
         mapInst = window.L.map(mapHost).setView([startLat, startLng], 13);
-        window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: "&copy; OpenStreetMap contributors",
-        }).addTo(mapInst);
+        addBaseTiles(mapInst);
         markerInst = window.L.marker([startLat, startLng]).addTo(mapInst);
         mapInst.on("click", (ev) => {
           setCoords(ev.latlng.lat, ev.latlng.lng, "Location selected from map.");
@@ -98,7 +97,7 @@ export function locationPicker(init = {}, { auto = false, allowSearch = true } =
       h("button", { type: "button", class: "btn sm", onclick: locate }, "Use my GPS location"),
       typeof window.L !== "undefined" ? h("button", { type: "button", class: "btn sm", onclick: toggleMap }, "Pick on map") : null),
     allowSearch ? h("div", { class: "row mt-8" },
-      h("div", { style: "flex:1;min-width:200px" }, searchInput),
+      h("div", { style: "flex:1;min-width:min(200px,100%)" }, searchInput),
       h("button", { type: "button", class: "btn sm", onclick: () => lookup() }, "Fetch from Maps")) : null,
     status,
     mapHost,

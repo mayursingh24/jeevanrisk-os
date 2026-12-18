@@ -3,7 +3,7 @@ import { logout } from "./firebase.js";
 import { stopAllGps, syncRoleGps } from "./gps.js";
 import { app } from "./state.js";
 import { data, onChange, startWatching } from "./store.js";
-import { activitiesCard, ago, h, toast } from "./ui.js";
+import { activitiesCard, ago, h, svgIcon, toast } from "./ui.js";
 import { adminViews } from "./views/admin.js";
 import { board, isOpen } from "./views/board.js";
 import { fleetViews } from "./views/fleet.js";
@@ -44,6 +44,23 @@ function historyView() {
   });
 }
 
+const NAV_ICONS = {
+  sos: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
+  reports: "M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  dispatch: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
+  vehicle: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+  incoming: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
+  capacity: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+  alerts: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
+  skills: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  overview: "M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10",
+  emergencies: "M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  history: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z M12 6v6l4 2",
+  notifications: "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0",
+  profile: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  theme: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z",
+};
+
 export function renderShell() {
   const roleViews = VIEWS[app.user.role] || [];
   const views = [
@@ -54,25 +71,80 @@ export function renderShell() {
   ];
 
   const main = h("main", { class: "content" });
-  const nav = h("nav", { class: "nav", "aria-label": "Main" });
+  const navPill = h("span", { class: "nav-pill", "aria-hidden": "true" });
+  const nav = h("nav", { class: "nav", "aria-label": "Main" }, navPill);
   const title = h("h1", {});
   const bellBtn = h("button", { class: "bell", type: "button", "aria-haspopup": "true", onclick: toggleBell });
   const panel = h("div", { class: "bellpanel", hidden: true });
   const body = h("div", {});
-  let active = null, offChange = null, seeded = false;
+  let active = null, offChange = null, seeded = false, currentKey = views[0]?.key;
   const seen = new Set();
+
+  function syncNavPill() {
+    const activeBtn = nav.querySelector(`button[data-key="${currentKey}"]`);
+    if (!activeBtn) return;
+    if (window.innerWidth <= 820) {
+      navPill.style.width = `${activeBtn.offsetWidth}px`;
+      navPill.style.height = `${activeBtn.offsetHeight}px`;
+      navPill.style.transform = `translate(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px)`;
+    } else {
+      navPill.style.width = `${activeBtn.offsetWidth}px`;
+      navPill.style.height = `${activeBtn.offsetHeight}px`;
+      navPill.style.transform = `translate(0px, ${activeBtn.offsetTop}px)`;
+    }
+  }
 
   function go(key) {
     active?.destroy?.();
     const v = views.find((x) => x.key === key) || views[0];
+    currentKey = v.key;
     active = v.render();
     title.textContent = v.title;
     body.replaceChildren(active.el);
     nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", b.dataset.key === v.key ? "page" : "false"));
+    requestAnimationFrame(syncNavPill);
     active.update?.();
   }
   app.go = go;
-  views.forEach((v) => nav.append(h("button", { type: "button", "data-key": v.key, onclick: () => go(v.key) }, v.title)));
+  views.forEach((v) => nav.append(h("button", {
+    type: "button",
+    "data-key": v.key,
+    "aria-label": v.title,
+    onclick: () => go(v.key),
+  },
+  h("span", { class: "dock-label" }, v.title),
+  h("span", { class: "dock-icon" }, svgIcon(NAV_ICONS[v.key] || NAV_ICONS.overview, 20)),
+  h("span", { class: "nav-label" }, v.title))));
+
+  const themeBtn = h("button", {
+    type: "button",
+    class: "dock-theme-btn",
+    "aria-label": "Toggle theme",
+    onclick: () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem("jr_theme", next);
+    },
+  },
+  h("span", { class: "dock-label" }, "Theme"),
+  h("span", { class: "dock-icon" }, svgIcon(NAV_ICONS.theme, 20)),
+  h("span", { class: "nav-label" }, "Theme"));
+  nav.append(themeBtn);
+
+  // Subtle Apple-style proximity magnification on mobile dock
+  nav.addEventListener("pointermove", (ev) => {
+    if (window.innerWidth > 820 || ev.pointerType === "touch") return;
+    nav.querySelectorAll("button").forEach((btn) => {
+      const rect = btn.getBoundingClientRect();
+      const dist = Math.abs(ev.clientX - (rect.left + rect.width / 2));
+      const scale = Math.max(1, 1.32 - (dist / 90) * 0.32);
+      btn.style.setProperty("--dock-scale", scale.toFixed(3));
+    });
+  });
+  nav.addEventListener("pointerleave", () => {
+    nav.querySelectorAll("button").forEach((btn) => btn.style.removeProperty("--dock-scale"));
+  });
+  window.addEventListener("resize", syncNavPill, { passive: true });
 
   const unread = () => Object.values(data.notifications).filter((n) => !n.read).sort((a, b) => b.created_ms - a.created_ms);
   function drawBell() {

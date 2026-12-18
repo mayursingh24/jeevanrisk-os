@@ -99,9 +99,11 @@ def create_app(overrides=None):
     @app.after_request
     def headers(resp):
         resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if resp.mimetype == "application/json":
             resp.headers["Cache-Control"] = "no-store"
+        elif resp.mimetype in ("text/css", "application/javascript", "text/javascript"):
+            resp.headers["Cache-Control"] = "no-cache"
         return resp
 
     return app

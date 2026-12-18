@@ -45,7 +45,8 @@ export const btn = (label, onclick, cls = "") => h("button", { type: "button", c
 export function field(label, control, hint) {
   const id = "f" + Math.random().toString(36).slice(2, 8);
   if (control.tagName) control.id = control.id || id;
-  return h("div", { class: "field" }, h("label", { for: control.id }, label), control, hint && h("span", { class: "hint" }, hint));
+  const wrapped = control.tagName === "TEXTAREA" ? h("div", { class: "jr-trail-wrap" }, control) : control;
+  return h("div", { class: "field" }, h("label", { for: control.id }, label), wrapped, hint && h("span", { class: "hint" }, hint));
 }
 
 export function chips({ name, options, value, multi = false, cls = () => "" }) {
@@ -174,31 +175,16 @@ export function splitAccordion(items, defaultOpenId = null) {
   return wrap;
 }
 
-// Stepped Run Action Button: cycles through steps while executing an async action
-export function runActionButton({ label, type = "button", cls = "primary", steps = [], fn, okMsg, errEl }) {
-  const b = h("button", { type, class: "btn run-btn " + cls }, label);
+// Action button with clean loading state
+export function runActionButton({ label, type = "button", cls = "primary", fn, okMsg, errEl }) {
+  const b = h("button", { type, class: "btn " + cls }, label);
 
   async function execute(ev) {
     if (type === "submit") ev.preventDefault();
     if (b.disabled) return;
     b.disabled = true;
-    b.classList.add("running");
+    b.textContent = "Working...";
     if (errEl) errEl.textContent = "";
-
-    let idx = 0;
-    const showStep = () => {
-      const s = steps[idx] || { label: "Processing..." };
-      b.replaceChildren(h("span", { class: "step-pill" },
-        s.iconPath ? svgIcon(s.iconPath, 16) : h("span", { class: "step-dot" }),
-        h("span", {}, s.label)));
-    };
-    let timer = null;
-    if (steps.length) {
-      showStep();
-      timer = setInterval(() => {
-        if (idx < steps.length - 1) { idx += 1; showStep(); }
-      }, 650);
-    }
 
     try {
       const r = await fn(ev);
@@ -209,8 +195,6 @@ export function runActionButton({ label, type = "button", cls = "primary", steps
       else toast(e.message || "Something went wrong", "error");
       return null;
     } finally {
-      clearInterval(timer);
-      b.classList.remove("running");
       b.disabled = false;
       b.textContent = label;
     }
@@ -332,4 +316,22 @@ export function switchList(legendText, items) {
             h("span", {}, item.label)),
           sw.el));
     })));
+}
+
+// InfiniteSlider: seamless horizontal marquee with pause-on-hover and reverse option
+export function infiniteSlider({ items, gap = 24, reverse = false }) {
+  const makeItem = (it) => h("div", { class: "inf-slide" },
+    it.iconPath ? svgIcon(it.iconPath, 18) : null,
+    h("span", {}, it.label));
+  const track = h("div", {
+    class: "inf-track" + (reverse ? " reverse" : ""),
+    style: `--inf-gap:${gap}px`,
+  },
+  ...items.map(makeItem),
+  ...items.map((it) => {
+    const clone = makeItem(it);
+    clone.setAttribute("aria-hidden", "true");
+    return clone;
+  }));
+  return h("div", { class: "inf-slider" }, track);
 }
