@@ -19,16 +19,31 @@ export function renderLanding(onAuthOpen) {
     }
   }
 
-  const productPreview = h("div", { class: "glow-wrap" },
-    h("div", { class: "glow-bg", "aria-hidden": "true" }),
-    h("div", { class: "dispatch-preview dp-split", "aria-label": "Sample 112 dispatch record" },
-      h("div", { class: "dp-media" },
-        h("img", {
-          src: "/static/img/hero-dispatch-3d.jpg",
-          alt: "3D emergency ambulance dispatch unit",
-          loading: "eager",
-        })),
-      h("div", { class: "dp-info" },
+  const flipCard = h("div", {
+    class: "flip-card",
+    role: "button",
+    tabindex: "0",
+    "aria-label": "Sample 112 dispatch card, click to flip",
+  });
+  const toggleFlip = () => flipCard.classList.toggle("flipped");
+  flipCard.addEventListener("click", toggleFlip);
+  flipCard.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggleFlip(); }
+  });
+
+  flipCard.append(
+    h("div", { class: "flip-inner" },
+      h("div", { class: "dispatch-preview flip-face flip-front" },
+        h("div", { class: "dp-media-full" },
+          h("img", {
+            src: "/static/img/hero-dispatch-3d.jpg?v=2",
+            alt: "3D emergency beacon and GPS route diorama",
+            loading: "eager",
+          })),
+        h("div", { class: "dp-foot small" },
+          h("span", { class: "num dp-id" }, "SOS #JR-112"),
+          h("span", { class: "muted" }, "Tap to flip"))),
+      h("div", { class: "dispatch-preview flip-face flip-back" },
         h("div", { class: "dp-head" },
           h("span", { class: "num dp-id" }, "SOS #JR-112"),
           h("span", { class: "sev sev-critical" }, "Critical")),
@@ -52,7 +67,11 @@ export function renderLanding(onAuthOpen) {
               h("div", { class: "small muted num" }, "14 beds free · 3 ICU available")))),
         h("div", { class: "dp-foot small muted" },
           h("span", {}, "Live tracking & ER handover"),
-          h("span", { class: "num" }, "112")))));
+          h("span", {}, "Tap to flip back")))));
+
+  const productPreview = h("div", { class: "glow-wrap" },
+    h("div", { class: "glow-bg", "aria-hidden": "true" }),
+    flipCard);
 
   return h("div", { class: "landing" },
     h("div", { class: "landing-frame" },
