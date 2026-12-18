@@ -6,8 +6,8 @@
   --surface: #FFFFFF;
   --soft: #ECEFF4;
   --line: rgba(17, 24, 39, 0.08);
-  --action: #0F4C81;
-  --action-hover: #0B3B66;
+  --action: #111827;
+  --action-hover: #272F41;
   --action-ink: #FFFFFF;
   --vital: #0EA5E9;
   --signal: #DC2626;
@@ -29,15 +29,15 @@
   --surface: #11141C;
   --soft: #1A1E28;
   --line: rgba(238, 240, 245, 0.08);
-  --action: #38BDF8;
-  --action-hover: #0EA5E9;
+  --action: #EEF0F5;
+  --action-hover: #D4D8E2;
   --action-ink: #0B0D14;
   --vital: #38BDF8;
 }
 [data-theme="dark"] .btn.primary:hover { background: var(--action-hover); }
 [data-theme="dark"] .nav button[aria-current=page] { color: var(--ink); }
 [data-theme="dark"] .chip input:checked + span { background: var(--action); color: var(--action-ink); border-color: var(--action); }
-[data-theme="dark"] .brand b { color: var(--action); }
+[data-theme="dark"] .brand b { color: var(--signal); }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; overflow-x: hidden; max-width: 100%; }
@@ -79,7 +79,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: inline-flex;
   align-items: center;
 }
-.brand b { font-weight: 600; color: var(--action); }
+.brand b { font-weight: 600; color: var(--signal); }
 
 /* App Shell (4px grid, nested radii) */
 .shell {
