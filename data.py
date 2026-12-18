@@ -85,7 +85,8 @@ def can_view(user, e):
             or uid in e.get("notified_hospital_uids", [])
             or e.get("fleet_uid") == uid
             or e.get("hospital_uid") == uid
-            or (user["role"] == "fleet" and e["status"] == "reported"))
+            or (user["role"] == "fleet" and e["status"] == "reported")
+            or (user["role"] == "hospital" and e["status"] in ("reported", "dispatched", "on_scene", "transporting") and not e.get("hospital_uid")))
 
 
 def is_responder(user, e):

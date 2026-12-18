@@ -19,7 +19,8 @@ service cloud.firestore {
         request.auth.uid in resource.data.notified_hospital_uids ||
         resource.data.fleet_uid == request.auth.uid ||
         resource.data.hospital_uid == request.auth.uid ||
-        (role() == 'fleet' && resource.data.status == 'reported')
+        (role() == 'fleet' && resource.data.status == 'reported') ||
+        (role() == 'hospital' && resource.data.status in ['reported', 'dispatched', 'on_scene', 'transporting'])
       ));
       allow write: if false;
     }

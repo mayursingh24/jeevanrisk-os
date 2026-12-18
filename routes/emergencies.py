@@ -207,8 +207,12 @@ def list_emergencies():
                 + query("emergencies", ("notified_fleet_uids", "array_contains", uid))
                 + query("emergencies", ("fleet_uid", "==", uid))}.values()
     elif role == "hospital":
-        rows = {r["id"]: r for r in query("emergencies", ("notified_hospital_uids", "array_contains", uid))
-                + query("emergencies", ("hospital_uid", "==", uid))}.values()
+        hosp_rows = {r["id"]: r for r in query("emergencies", ("notified_hospital_uids", "array_contains", uid))
+                     + query("emergencies", ("hospital_uid", "==", uid))}
+        for r in query("emergencies"):
+            if r.get("status") in ("reported", "dispatched", "on_scene", "transporting") and not r.get("hospital_uid"):
+                hosp_rows[r["id"]] = r
+        rows = hosp_rows.values()
     else:
         rows = query("emergencies")
     return ok({"emergencies": sorted(rows, key=lambda r: -r["created_ms"])[:200]})

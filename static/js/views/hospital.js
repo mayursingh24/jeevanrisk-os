@@ -2,7 +2,7 @@ import { api } from "../api.js";
 import { locationPicker } from "../geo.js";
 import { app } from "../state.js";
 import { data } from "../store.js";
-import { act, ago, chips, field, forget, h, keep, run, switchControl } from "../ui.js";
+import { act, ago, chips, field, forget, h, keep, run, switchControl, toast } from "../ui.js";
 import { board, handoverSummary, isOpen } from "./board.js";
 
 export const hospitalViews = [
@@ -24,6 +24,7 @@ function incoming() {
         const r = await api("/hospitals/me", { method: "PATCH", body: { accepting: on, er_status: on ? "open" : "diverting" } });
         if (r?.profile) app.profile = r.profile;
         statusMsg.textContent = on ? "ER live — receiving alerts" : "ER paused (diverting)";
+        b.update();
       } catch (err) {
         sw.input.checked = !on;
         statusMsg.textContent = err.message;
@@ -35,6 +36,10 @@ function incoming() {
     const cur = app.profile?.[fieldKey] ?? 0;
     const maxVal = fieldKey === "beds_available" ? (app.profile?.beds_total ?? 5000) : (app.profile?.icu_total ?? 1000);
     const next = Math.max(0, Math.min(maxVal, cur + delta));
+    if (next === cur) {
+      toast(delta > 0 ? "Increase total beds under Capacity & Facilities first." : "Already at 0.", "error");
+      return;
+    }
     const r = await api("/hospitals/me", { method: "PATCH", body: { [fieldKey]: next } });
     if (r?.profile) {
       app.profile = r.profile;
@@ -55,7 +60,13 @@ function incoming() {
     statusMsg);
 
   const b = board({
-    pick: (es) => es.filter((e) => ((e.hospital_uid === app.user.uid) || (e.notified_hospital_uids?.includes(app.user.uid) && !e.hospital_uid && !(e.declined_hospital_uids || []).includes(app.user.uid))) && isOpen(e)),
+    pick: (es) => es.filter((e) => (
+      e.hospital_uid === app.user.uid ||
+      (!e.hospital_uid && !(e.declined_hospital_uids || []).includes(app.user.uid) && (
+        e.notified_hospital_uids?.includes(app.user.uid) ||
+        (app.profile?.accepting !== false && app.profile?.er_status !== "diverting" && ["reported", "dispatched", "on_scene", "transporting"].includes(e.status))
+      ))
+    ) && isOpen(e)),
     empty: "No active SOS alerts or incoming patients. Keep Accepting Patients on above to receive alerts in real time.",
     actions: (e) => {
       const prepBrief = h("section", { class: "banner" },
