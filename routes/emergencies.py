@@ -17,29 +17,40 @@ LOCATION_MAX_AGE_MS = 60 * 60 * 1000  # ignore volunteer positions older than an
 
 def nearby_volunteers(e):
     radius = current_app.config["VOLUNTEER_RADIUS_KM"]
-    found = []
-    for v in query("volunteers", ("available", "==", True)):
-        if v.get("lat") is None or v["uid"] == e["reporter_uid"] or v.get("active_emergency"):
+    in_radius, fallback = [], []
+    for v in query("volunteers"):
+        if v["uid"] == e["reporter_uid"] or v.get("active_emergency"):
             continue
-        if now_ms() - v.get("location_ms", 0) > LOCATION_MAX_AGE_MS:
-            continue
-        km = haversine_km(e["lat"], e["lng"], v["lat"], v["lng"])
-        if km <= radius:
-            found.append((km, 0 if v.get("verified") else 1, v))
-    found.sort(key=lambda x: (x[0], x[1]))
-    return [(km, v) for km, _, v in found[:MAX_NOTIFIED]]
+        if v.get("lat") is not None and v.get("lng") is not None:
+            km = haversine_km(e["lat"], e["lng"], v["lat"], v["lng"])
+            item = (km, 0 if v.get("verified") else 1, v)
+            if km <= radius and v.get("available"):
+                in_radius.append(item)
+            else:
+                fallback.append(item)
+        else:
+            fallback.append((9999.0, 0 if v.get("verified") else 1, v))
+    in_radius.sort(key=lambda x: (x[0], x[1]))
+    if in_radius:
+        return [(km, v) for km, _, v in in_radius[:MAX_NOTIFIED]]
+    fallback.sort(key=lambda x: (x[0], x[1]))
+    return [(km, v) for km, _, v in fallback[:MAX_NOTIFIED]]
 
 
 def nearby_ambulances(e):
-    """All AVAILABLE ambulances sorted nearest-first."""
-    found = []
-    for f in query("ambulances", ("status", "==", "AVAILABLE")):
-        if f.get("active_assignment"):
+    """AVAILABLE ambulances nearest-first, falling back to all non-busy if none are AVAILABLE."""
+    avail, fallback = [], []
+    for f in query("ambulances"):
+        if f["uid"] == e["reporter_uid"] or f.get("active_assignment"):
             continue
         km = haversine_km(e["lat"], e["lng"], f["lat"], f["lng"]) if (f.get("lat") is not None and f.get("lng") is not None) else 9999.0
-        found.append((km, f))
-    found.sort(key=lambda x: x[0])
-    return found[:MAX_NOTIFIED]
+        if f.get("status") == "AVAILABLE":
+            avail.append((km, f))
+        else:
+            fallback.append((km, f))
+    pool = avail or fallback
+    pool.sort(key=lambda x: x[0])
+    return pool[:MAX_NOTIFIED]
 
 
 @bp.post("/emergencies")
@@ -101,11 +112,15 @@ def create_emergency():
     add_event(e, "Emergency registered", g.user["name"])
     nearby_vols = nearby_volunteers(e)
     nearby_fleets = nearby_ambulances(e)
-    hosp_matches, _ = rank_hospitals(e, query("hospitals"), ts)
+    all_hospitals = query("hospitals")
+    hosp_matches, _ = rank_hospitals(e, all_hospitals, ts)
+    notified_hosp_ids = [m["uid"] for m in hosp_matches[:MAX_NOTIFIED]]
+    if not notified_hosp_ids:
+        notified_hosp_ids = [h["uid"] for h in all_hospitals if h["uid"] != g.uid][:MAX_NOTIFIED]
 
     e["notified_uids"] = [v["uid"] for _, v in nearby_vols]
     e["notified_fleet_uids"] = [f["uid"] for _, f in nearby_fleets]
-    e["notified_hospital_uids"] = [m["uid"] for m in hosp_matches[:MAX_NOTIFIED]]
+    e["notified_hospital_uids"] = notified_hosp_ids
     if hosp_matches:
         top = hosp_matches[0]
         e["recommended_hospital"] = {
@@ -139,9 +154,18 @@ def create_emergency():
         notify(f["uid"], "dispatch_request", f"SOS Dispatch: {label} ({severity})",
                f"{dist_txt}First ambulance to accept receives this call.", eid)
 
-    for m in hosp_matches[:MAX_NOTIFIED]:
-        notify(m["uid"], "hospital_alert", f"Incoming SOS Alert: {label} ({severity})",
-               f"{m['distance_km']} km away. Open Incoming to accept or decline.", eid)
+    brief = (description or additional_info or "No details provided yet").strip()[:120]
+    match_by_uid = {m["uid"]: m for m in hosp_matches}
+    for h_uid in e["notified_hospital_uids"]:
+        m = match_by_uid.get(h_uid)
+        dist_note = f"{m['distance_km']} km away · " if m else ""
+        notify(
+            h_uid,
+            "hospital_alert",
+            f"ER Prepare: {label} ({severity})",
+            f"{dist_note}{people_affected} patient(s) — {brief}",
+            eid,
+        )
 
     for admin_user in query("users", ("role", "==", "admin")):
         if admin_user["uid"] != g.uid:

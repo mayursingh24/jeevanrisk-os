@@ -58,8 +58,18 @@ function incoming() {
     pick: (es) => es.filter((e) => ((e.hospital_uid === app.user.uid) || (e.notified_hospital_uids?.includes(app.user.uid) && !e.hospital_uid && !(e.declined_hospital_uids || []).includes(app.user.uid))) && isOpen(e)),
     empty: "No active SOS alerts or incoming patients. Keep Accepting Patients on above to receive alerts in real time.",
     actions: (e) => {
+      const prepBrief = h("section", { class: "banner" },
+        h("strong", {}, "Pre-Arrival ER Preparation Brief"),
+        h("p", { class: "small", style: "margin:4px 0" },
+          `${app.meta.categories[e.category]?.label || e.category} · ${String(e.severity || "").toUpperCase()} · ${e.people_affected || 1} patient(s)`),
+        h("p", { class: "small", style: "margin:0" },
+          h("strong", {}, "Reported difficulties: "),
+          e.description || e.additional_info || "No details recorded yet."),
+        e.fleet_callsign ? h("p", { class: "small muted", style: "margin:4px 0 0" },
+          `Dispatched ambulance: ${e.fleet_callsign}${e.eta_min ? ` (~${e.eta_min} min ETA)` : ""}`) : null);
+
       if (!e.hospital_uid) {
-        return [h("section", { class: "sub" },
+        return [prepBrief, h("section", { class: "sub" },
           h("h3", {}, "Emergency broadcast"),
           h("p", {}, "Accept to reserve a bed and confirm ER readiness for this emergency. First hospital to accept becomes the destination."),
           h("div", { class: "row" },
@@ -67,8 +77,8 @@ function incoming() {
             act("Decline", "", () => api(`/emergencies/${e.id}/hospital-respond`, { method: "POST", body: { action: "reject" } }), "Declined")))];
       }
       const ho = e.handover_id ? data.hospital_handovers[e.handover_id] : null;
-      if (!ho) return [h("p", { class: "muted" }, "You are the confirmed destination hospital. The crew's handover summary appears here once sent.")];
-      const parts = [h("section", { class: "sub" }, h("h3", {}, "Patient handover"), handoverSummary(ho))];
+      if (!ho) return [prepBrief, h("p", { class: "muted" }, "You are the confirmed destination hospital. The crew's full handover summary appears here once sent.")];
+      const parts = [prepBrief, h("section", { class: "sub" }, h("h3", {}, "Patient handover"), handoverSummary(ho))];
       if (ho.status === "sent") parts.push(h("section", { class: "sub" }, keep("ho:" + ho.id, () => respond(ho))));
       else {
         parts.push(h("section", { class: "sub" },
