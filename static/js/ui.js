@@ -64,17 +64,86 @@ export function chips({ name, options, value, multi = false, cls = () => "" }) {
   };
 }
 
+let dialogSeq = 0;
+
+export function openDialog({ title, description = "", content, maxWidth, onClose } = {}) {
+  dialogSeq += 1;
+  const titleId = `jr-dialog-title-${dialogSeq}`;
+  const descId = description ? `jr-dialog-desc-${dialogSeq}` : null;
+  const prevFocus = document.activeElement;
+
+  const overlay = h("div", {
+    class: "jr-dialog-backdrop",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-labelledby": titleId,
+    "aria-describedby": descId,
+  });
+
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener("keydown", onKey);
+    overlay.classList.remove("open");
+    overlay.classList.add("closing");
+    setTimeout(() => {
+      overlay.remove();
+      if (prevFocus && typeof prevFocus.focus === "function") prevFocus.focus();
+    }, 200);
+    if (onClose) onClose();
+  };
+
+  const onKey = (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      close();
+    }
+  };
+  document.addEventListener("keydown", onKey);
+  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) close(); });
+
+  const closeBtn = h("button", {
+    type: "button",
+    class: "jr-dialog-close",
+    "aria-label": "Close dialog",
+    onclick: close,
+  }, svgIcon("M18 6L6 18M6 6l12 12", 16));
+
+  const header = h("div", { class: "jr-dialog-header" },
+    h("h2", { id: titleId, class: "jr-dialog-title" }, title),
+    description ? h("p", { id: descId, class: "jr-dialog-desc" }, description) : null);
+
+  const card = h("div", {
+    class: "jr-dialog-content",
+    style: maxWidth ? `width:min(${maxWidth}, 100%)` : null,
+  }, closeBtn, header, typeof content === "function" ? content(close) : content);
+
+  overlay.append(card);
+  document.body.append(overlay);
+  requestAnimationFrame(() => overlay.classList.add("open"));
+  return { overlay, card, close };
+}
+
 export function confirmDialog({ title, message, confirmLabel = "Confirm", danger = false }) {
   return new Promise((resolve) => {
-    const overlay = h("div", { class: "modal-backdrop", role: "dialog", "aria-modal": "true" });
-    const close = (ans) => { overlay.remove(); resolve(ans); };
-    overlay.append(h("div", { class: "panel modal-card" },
-      h("h2", {}, title),
-      h("p", {}, message),
-      h("div", { class: "row", style: "justify-content:flex-end;margin-top:1rem" },
-        h("button", { type: "button", class: "btn", onclick: () => close(false) }, "Cancel"),
-        h("button", { type: "button", class: "btn " + (danger ? "danger" : "primary"), onclick: () => close(true) }, confirmLabel))));
-    document.body.append(overlay);
+    let settled = false;
+    const finish = (ans, closeFn) => {
+      if (settled) return;
+      settled = true;
+      if (closeFn) closeFn();
+      resolve(ans);
+    };
+    openDialog({
+      title,
+      description: message,
+      onClose: () => {
+        if (!settled) { settled = true; resolve(false); }
+      },
+      content: (close) => h("div", { class: "jr-dialog-actions" },
+        h("button", { type: "button", class: "btn", onclick: () => finish(false, close) }, "Cancel"),
+        h("button", { type: "button", class: "btn " + (danger ? "danger" : "primary"), onclick: () => finish(true, close) }, confirmLabel)),
+    });
   });
 }
 

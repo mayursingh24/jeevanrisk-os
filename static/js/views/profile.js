@@ -2,7 +2,7 @@ import { api } from "../api.js";
 import { logout } from "../firebase.js";
 import { app } from "../state.js";
 import { data } from "../store.js";
-import { ago, activitiesCard, compressImageFile, confirmDialog, field, h, runActionButton, svgIcon, switchList, toast } from "../ui.js";
+import { ago, activitiesCard, compressImageFile, confirmDialog, field, h, openDialog, runActionButton, svgIcon, switchList, toast } from "../ui.js";
 
 const ROLE_TITLES = {
   victim: "Emergency Reporter",
@@ -36,8 +36,7 @@ function openEditModal(u, onSaved) {
     },
   });
   const err = h("p", { class: "error", role: "alert" });
-  const overlay = h("div", { class: "modal-backdrop", role: "dialog", "aria-modal": "true" });
-  const close = () => overlay.remove();
+  let closeDialog = () => {};
 
   const saveAction = runActionButton({
     label: "Save Changes",
@@ -53,37 +52,38 @@ function openEditModal(u, onSaved) {
       const r = await api("/me", { method: "PATCH", body: { name: name.value, phone: phone.value, photo_url: photoUrl } });
       app.user = r.user;
       if (r.profile) app.profile = r.profile;
-      close();
+      closeDialog();
       onSaved();
       return r;
     },
   });
 
-  overlay.append(h("div", { class: "panel modal-card" },
-    h("div", { class: "row mb-16", style: "justify-content:space-between" },
-      h("h2", {}, "Edit Profile"),
-      h("button", { type: "button", class: "btn ghost sm", onclick: close, "aria-label": "Close" }, svgIcon("M18 6L6 18M6 6l12 12", 16))),
-    h("form", { onsubmit: saveAction.execute },
-      h("div", { class: "field" },
-        h("label", {}, "Profile photo"),
-        h("div", { class: "row" },
-          photoPreview,
-          photoInput,
-          h("button", { type: "button", class: "btn sm", onclick: () => photoInput.click() }, "Upload Photo"),
-          h("button", {
-            type: "button",
-            class: "btn ghost sm",
-            onclick: () => { photoUrl = ""; photoPreview.replaceChildren(initials(u.name)); },
-          }, "Remove"))),
-      field("Full name", name),
-      field("Contact phone", phone),
-      err,
-      h("div", { class: "row", style: "justify-content:flex-end;margin-top:1rem" },
-        h("button", { type: "button", class: "btn", onclick: close }, "Cancel"),
-        saveAction.el))));
-
-  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) close(); });
-  document.body.append(overlay);
+  const dlg = openDialog({
+    title: "Edit Profile",
+    description: "Update your display name, contact number, and profile photo.",
+    content: (close) => {
+      closeDialog = close;
+      return h("form", { onsubmit: saveAction.execute },
+        h("div", { class: "field" },
+          h("label", {}, "Profile photo"),
+          h("div", { class: "row" },
+            photoPreview,
+            photoInput,
+            h("button", { type: "button", class: "btn sm", onclick: () => photoInput.click() }, "Upload Photo"),
+            h("button", {
+              type: "button",
+              class: "btn ghost sm",
+              onclick: () => { photoUrl = ""; photoPreview.replaceChildren(initials(u.name)); },
+            }, "Remove"))),
+        field("Full name", name),
+        field("Contact phone", phone),
+        err,
+        h("div", { class: "jr-dialog-actions" },
+          h("button", { type: "button", class: "btn", onclick: close }, "Cancel"),
+          saveAction.el));
+    },
+  });
+  closeDialog = dlg.close;
 }
 
 export function profileView() {
