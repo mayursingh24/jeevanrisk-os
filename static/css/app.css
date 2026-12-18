@@ -726,10 +726,10 @@ fieldset { border: 0; padding: 0; margin: 0 0 16px; }
   display: inline-block; border-radius: 6px; padding: 2px 8px;
   font-size: 12px; font-weight: 500; border: 1px solid currentColor;
 }
-.sev-low { color: var(--sev-low); }
-.sev-moderate { color: var(--sev-moderate); }
-.sev-high { color: var(--sev-high); }
-.sev-critical { background: var(--sev-critical); border-color: var(--sev-critical); color: #fff; }
+.sev.sev-low { color: var(--sev-low); }
+.sev.sev-moderate { color: var(--sev-moderate); }
+.sev.sev-high { color: var(--sev-high); }
+.sev.sev-critical { background: var(--sev-critical); border-color: var(--sev-critical); color: #fff; }
 
 .tag {
   display: inline-block; border-radius: 6px; padding: 2px 8px;

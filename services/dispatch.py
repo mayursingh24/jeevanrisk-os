@@ -1,7 +1,7 @@
 """112-grade automated ambulance dispatch, capability matching, and re-routing engine."""
 from flask import g
 
-from constants import ASSIGNMENT_TIMEOUT_MS, SOS_WAIT_TIMEOUT_MS
+from constants import ASSIGNMENT_TIMEOUT_MS, EMERGENCY_MAX_ACTIVE_MS, SOS_WAIT_TIMEOUT_MS
 from data import add_event, doc, log_system, notify, query, release_resources, save, save_emergency
 from services.matching import eta_minutes, haversine_km, rank_hospitals
 from util import ApiError, new_id, now_ms
@@ -97,80 +97,126 @@ def assign_ambulance(e, fleet, actor_name, auto=False):
                f"{e['id']} ({e['severity']}): open Dispatch immediately.", e["id"])
 
 
+def _has_reached_hospital(e):
+    return (
+        e.get("status") in ("handed_over", "completed", "cancelled")
+        or e.get("patient_status") == "ADMITTED"
+        or e.get("handover_status") == "accepted"
+    )
+
+
+def _last_trip_activity_ms(e):
+    step_ms = max(
+        e.get("returning_ms") or 0,
+        e.get("picked_up_ms") or 0,
+        e.get("on_scene_ms") or 0,
+        e.get("en_route_ms") or 0,
+        e.get("dispatched_ms") or 0,
+    )
+    return step_ms or (e.get("created_ms") or 0)
+
+
 def expire_stale_assignment(e, ts=None):
-    """Release an ambulance assignment that has remained active past the 2-hour timeout."""
-    if not e or not e.get("fleet_uid"):
+    """Auto-cancel active trips if no response/arrival for 2 hours or un-admitted past 3 hours (Ola/Uber safeguard)."""
+    if not e or _has_reached_hospital(e):
         return False
     if e.get("status") not in ("dispatched", "on_scene", "transporting"):
         return False
     now = ts if ts is not None else now_ms()
-    started = e.get("dispatched_ms") or e.get("updated_ms") or 0
-    if not started or (now - started) < ASSIGNMENT_TIMEOUT_MS:
+    last_activity = _last_trip_activity_ms(e)
+    idle_2h = bool(last_activity and (now - last_activity) >= ASSIGNMENT_TIMEOUT_MS)
+    age_3h = bool(e.get("created_ms") and (now - e["created_ms"]) >= EMERGENCY_MAX_ACTIVE_MS)
+    if not (idle_2h or age_3h):
         return False
 
-    old_uid = e["fleet_uid"]
+    old_uid = e.get("fleet_uid")
     old_callsign = e.get("fleet_callsign") or "Ambulance"
+    hosp_uid = e.get("hospital_uid")
+    reason = (
+        "Auto-cancelled: patient did not reach hospital within 3 hours"
+        if age_3h and not idle_2h
+        else "Auto-cancelled: no ambulance/patient response or hospital arrival within 2 hours"
+    )
+
     if e.get("assignment_id"):
         save("fleet_assignments", e["assignment_id"], {
             "status": "TIMED_OUT",
             "timed_out_ms": now,
+            "cancel_reason": reason,
             "updated_ms": now,
         })
-    f = doc("ambulances", old_uid)
-    if f:
-        save("ambulances", old_uid, {"status": "AVAILABLE", "active_assignment": None})
+    if old_uid:
+        f = doc("ambulances", old_uid)
+        if f:
+            save("ambulances", old_uid, {"status": "AVAILABLE", "active_assignment": None})
 
     timed_out = list(e.get("timed_out_fleet_uids") or [])
-    if old_uid not in timed_out:
+    if old_uid and old_uid not in timed_out:
         timed_out.append(old_uid)
-    add_event(e, f"{old_callsign} assignment timed out after 2 hours — returned to dispatch pool", "System")
+    hist_fleets = list(e.get("history_fleet_uids") or [])
+    if old_uid and old_uid not in hist_fleets:
+        hist_fleets.append(old_uid)
+
+    release_resources(e)
+    add_event(e, reason, "System")
     e.update(
-        status="reported",
-        reopened_ms=now,
+        status="cancelled",
+        cancelled_ms=now,
+        cancel_reason=reason,
         fleet_uid=None,
-        fleet_callsign=None,
-        fleet_plate=None,
-        fleet_driver_name=None,
-        fleet_driver_photo=None,
-        fleet_lat=None,
-        fleet_lng=None,
-        fleet_location_ms=None,
         assignment_id=None,
-        assignment_status=None,
+        assignment_status="TIMED_OUT",
         eta_min=None,
         timed_out_fleet_uids=timed_out,
+        history_fleet_uids=hist_fleets,
     )
     save_emergency(e)
-    log_system("assignment_timed_out", old_uid, "system", e["id"], {"callsign": old_callsign})
-    notify(old_uid, "assignment_timeout", "Active order timed out (2h)",
-           f"{e['id']} expired after 2 hours and was returned to dispatch.", e["id"])
-    notify(e["reporter_uid"], "assignment_timeout", "Ambulance reassignment",
-           f"{old_callsign} timed out after 2 hours. {e['id']} is open for the nearest unit.", e["id"])
+    log_system("assignment_timed_out", old_uid or e["reporter_uid"], "system", e["id"], {
+        "callsign": old_callsign, "reason": reason,
+    })
+    if old_uid:
+        notify(old_uid, "assignment_timeout", "Order auto-cancelled (2h timeout)",
+               f"{e['id']} was auto-cancelled because it was not completed or admitted within 2 hours.", e["id"])
+    notify(e["reporter_uid"], "assignment_timeout", "Emergency auto-cancelled",
+           f"{e['id']} was auto-cancelled after 2–3 hours without hospital arrival. Please send a new SOS or call 112 if still needed.", e["id"])
+    if hosp_uid:
+        notify(hosp_uid, "assignment_timeout", "Incoming order auto-cancelled",
+               f"{e['id']} did not arrive within 2–3 hours and was auto-cancelled.", e["id"])
     return True
 
 
 def expire_stale_sos(e, ts=None):
-    """Auto-cancel an unanswered SOS emergency once 3 minutes elapse without an ambulance accepting."""
-    if not e or e.get("status") != "reported" or e.get("fleet_uid"):
+    """Auto-cancel an unanswered SOS after 3 minutes or any un-admitted open SOS past 3 hours."""
+    if not e or _has_reached_hospital(e):
         return False
     now = ts if ts is not None else now_ms()
+    over_max_age = bool(e.get("created_ms") and (now - e["created_ms"]) >= EMERGENCY_MAX_ACTIVE_MS)
+    if e.get("status") != "reported" or e.get("fleet_uid"):
+        if not over_max_age:
+            return False
     anchor = e.get("reopened_ms") or e.get("created_ms") or 0
-    if not anchor or (now - anchor) < SOS_WAIT_TIMEOUT_MS:
+    over_wait_3m = bool(anchor and (now - anchor) >= SOS_WAIT_TIMEOUT_MS)
+    if not (over_wait_3m or over_max_age):
         return False
+    reason = (
+        "Auto-cancelled: emergency exceeded 3-hour active limit without hospital admission"
+        if over_max_age and e.get("fleet_uid")
+        else "Auto-cancelled: no responder accepted within 3 minutes"
+    )
     e.update(
         status="cancelled",
         cancelled_ms=now,
-        cancel_reason="Auto-cancelled: no responder accepted within 3 minutes",
+        cancel_reason=reason,
     )
     release_resources(e)
-    add_event(e, "Auto-cancelled after 3 minutes with no responder acceptance — please try again", "System")
+    add_event(e, reason + " — please try again", "System")
     save_emergency(e)
-    log_system("sos_auto_cancelled_3m", e["reporter_uid"], "system", e["id"], {})
+    log_system("sos_auto_cancelled_3m", e["reporter_uid"], "system", e["id"], {"reason": reason})
     notify(
         e["reporter_uid"],
         "sos_expired",
-        "SOS expired after 3 minutes",
-        f"{e['id']} was auto-cancelled because no responder accepted within 3 minutes. Please try sending a new SOS.",
+        "SOS auto-cancelled",
+        f"{e['id']}: {reason}. You can send a new SOS anytime.",
         e["id"],
     )
     return True

@@ -327,10 +327,18 @@ def test_hospital_multi_order_driver_photo_timeout_and_delete(env):
     # Active ambulance cannot delete account mid-order
     call(c, "delete", "/api/me", H("amb"), expect=409)
 
-    # Simulate 2 hours + 1 second elapsed -> active order times out and frees ambulance
+    # Simulate 2 hours + 1 second elapsed -> active order auto-cancels completely and frees ambulance
     backend.db.collection("emergencies").document(s1).set({"dispatched_ms": 1}, merge=True)
     timed_out_view = call(c, "get", f"/api/emergencies/{s1}", H("vic"), expect=200)["emergency"]
-    assert timed_out_view["status"] == "reported" and timed_out_view["fleet_uid"] is None
+    assert timed_out_view["status"] == "cancelled" and timed_out_view["fleet_uid"] is None
+    assert "amb" in timed_out_view["history_fleet_uids"]
+    assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
+
+    # Simulate 3+ hours since SOS creation even with recent dispatch -> hard auto-cancels if not admitted to hospital
+    call(c, "post", f"/api/emergencies/{s2}/fleet-respond", H("amb"), {"action": "accept"}, 200)
+    backend.db.collection("emergencies").document(s2).set({"created_ms": 1}, merge=True)
+    hard_cap_view = call(c, "get", f"/api/emergencies/{s2}", H("vic"), expect=200)["emergency"]
+    assert hard_cap_view["status"] == "cancelled" and hard_cap_view["fleet_uid"] is None
     assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
 
     # Now ambulance can delete account cleanly

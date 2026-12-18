@@ -4,6 +4,7 @@ from flask import Blueprint, Response, current_app, g
 from auth import require_auth
 from constants import OPEN_STATUSES, ROLES
 from data import delete_doc, doc, log_system, notify, query, save
+from services.dispatch import expire_stale_assignments
 from util import ApiError, body, boolean, choice, now_ms, number, ok
 
 bp = Blueprint("admin", __name__, url_prefix="/api")
@@ -23,6 +24,7 @@ def _count(rows, key):
 
 def compute_stats():
     es = query("emergencies")
+    expire_stale_assignments(es)
     vols = query("volunteers")
     fleets = query("ambulances")
     hosp = query("hospitals")
