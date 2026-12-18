@@ -22,9 +22,10 @@ function sanitizeEmergencyDocs(docs) {
       return ["reported", "dispatched", "on_scene", "transporting"].includes(e.status);
     });
   }
-  if (curRole === "fleet") {
+    if (curRole === "fleet") {
     return docs.filter((e) => {
-      if (e.fleet_uid) return e.fleet_uid === curUid;
+      if (e.fleet_uid) return e.fleet_uid === curUid || (e.history_fleet_uids || []).includes(curUid);
+      if ((e.history_fleet_uids || []).includes(curUid)) return true;
       if ((e.declined_fleet_uids || []).includes(curUid)) return false;
       return e.status === "reported";
     });
@@ -73,10 +74,14 @@ export async function refreshNow() {
 function ensureApiFallback() {
   if (pollTimer) return;
   syncFromApi();
-  pollTimer = setInterval(syncFromApi, 3000);
+  pollTimer = setInterval(() => {
+    if (!document.hidden) syncFromApi();
+  }, 2000);
 }
 
 window.addEventListener("jr:sync", () => refreshNow());
+window.addEventListener("focus", () => { if (curUid) refreshNow(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && curUid) refreshNow(); });
 
 function watch(col, name, filters) {
   stops.push(listen(col, filters, (docs) => {

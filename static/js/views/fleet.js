@@ -4,7 +4,7 @@ import { getCurrentPosition, gpsState, onGpsUpdate, syncRoleGps } from "../gps.j
 import { viewOnMapCard } from "../map.js";
 import { app } from "../state.js";
 import { data } from "../store.js";
-import { act, ago, ASSIGN, compressImageFile, field, forget, h, keep, run, runActionButton, switchControl } from "../ui.js";
+import { act, ago, ASSIGN, compressImageFile, field, forget, h, keep, openDialog, run, runActionButton, switchControl } from "../ui.js";
 import { board, handoverSummary, isOpen } from "./board.js";
 
 export const fleetViews = [
@@ -85,7 +85,14 @@ function dispatch() {
         return [h("section", { class: "sub" },
           h("p", {}, "Incoming SOS broadcast. First available ambulance to accept claims this dispatch."),
           h("div", { class: "row" },
-            act("Accept Call", "primary", () => api(`/emergencies/${e.id}/fleet-respond`, { method: "POST", body: { action: "accept" } }), "Call assigned to you"),
+            act("Accept Call", "primary", async () => {
+              const r = await api(`/emergencies/${e.id}/fleet-respond`, { method: "POST", body: { action: "accept" } });
+              if (r?.emergency && app.profile) {
+                app.profile.status = "ASSIGNED";
+                app.profile.active_assignment = r.emergency.assignment_id || "active";
+              }
+              return r;
+            }, "Call assigned to you"),
             act("Reject", "", () => api(`/emergencies/${e.id}/fleet-respond`, { method: "POST", body: { action: "reject" } }), "Call rejected")))];
       }
       if (e.fleet_uid !== app.user.uid || !isOpen(e)) return [];
@@ -118,14 +125,63 @@ export function lifecycle(e) {
       h("h3", {}, "Ambulance status"),
       timeoutText ? h("span", { class: "tag " + (leftMin <= 15 ? "warn" : "") }, timeoutText) : null),
     h("div", { class: "row" }, Object.entries(ASSIGN).map(([k, l]) => h("span", { class: "tag " + (k === cur ? "good" : "") }, l))));
-  if (NEXT_LABEL[cur]) sec.append(h("div", { class: "row", style: "margin-top:.75rem" },
-    act(NEXT_LABEL[cur], "primary", () => api(url, { method: "POST", body: {} }))));
-  if (["ASSIGNED", "EN_ROUTE"].includes(cur)) {
-    const declineReason = h("input", { type: "text", maxlength: 300, placeholder: "Reason (e.g. vehicle breakdown, road blocked)" });
-    sec.append(h("details", { class: "sub" }, h("summary", {}, "Decline & auto-reroute to next ambulance"),
-      field("Reason (required)", declineReason),
-      act("Decline & Re-route", "", () => api(`/emergencies/${e.id}/fleet-decline`, { method: "POST", body: { reason: declineReason.value } }), "Call re-routed to next available ambulance")));
+  const btns = [];
+  if (NEXT_LABEL[cur]) btns.push(act(NEXT_LABEL[cur], "primary", () => api(url, { method: "POST", body: {} })));
+  if (["ASSIGNED", "EN_ROUTE", "ON_SCENE", "PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL"].includes(cur)) {
+    btns.push(h("button", {
+      type: "button",
+      class: "btn danger sm",
+      onclick: () => {
+        const reasonInput = h("input", {
+          type: "text",
+          maxlength: 300,
+          required: true,
+          placeholder: "Enter exact reason (required)...",
+        });
+        const err = h("p", { class: "error", role: "alert" });
+        const presets = ["Vehicle breakdown", "Traffic / road blocked", "Medical equipment issue", "Too far / better unit needed"];
+        let closeDlg = () => {};
+        const confirmBtn = runActionButton({
+          label: "Confirm Cancel Order",
+          type: "submit",
+          cls: "danger",
+          errEl: err,
+          okMsg: "Order cancelled and saved to history",
+          fn: async () => {
+            const val = reasonInput.value.trim();
+            if (!val) throw new Error("Please give a cancellation reason.");
+            const r = await api(`/emergencies/${e.id}/fleet-decline`, { method: "POST", body: { reason: val } });
+            if (app.profile) {
+              app.profile.status = "AVAILABLE";
+              app.profile.active_assignment = null;
+            }
+            closeDlg();
+            return r;
+          },
+        });
+        const dlg = openDialog({
+          title: "Cancel Assigned Order",
+          description: "Explain why you must cancel this order. Your reason will be saved to incident history and the patient will be notified immediately.",
+          content: (close) => {
+            closeDlg = close;
+            return h("form", { onsubmit: confirmBtn.execute },
+              h("div", { class: "row mb-12" }, presets.map((p) => h("button", {
+                type: "button",
+                class: "btn ghost sm",
+                onclick: () => { reasonInput.value = p; reasonInput.focus(); },
+              }, p))),
+              field("Cancellation reason (required)", reasonInput),
+              err,
+              h("div", { class: "jr-dialog-actions" },
+                h("button", { type: "button", class: "btn", onclick: close }, "Keep Order"),
+                confirmBtn.el));
+          },
+        });
+        closeDlg = dlg.close;
+      },
+    }, "Cancel Order"));
   }
+  if (btns.length) sec.append(h("div", { class: "row", style: "margin-top:.75rem;flex-wrap:wrap" }, ...btns));
   if (["ON_SCENE", "PATIENT_PICKED_UP"].includes(cur)) {
     const reason = h("input", { type: "text", maxlength: 300, placeholder: "For example: patient refused transport" });
     sec.append(h("details", { class: "sub" }, h("summary", {}, "No patient transported"), field("Reason", reason),

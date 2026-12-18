@@ -87,7 +87,9 @@ def can_view(user, e):
         return True
     if role == "fleet":
         if e.get("fleet_uid"):
-            return e["fleet_uid"] == uid
+            return e["fleet_uid"] == uid or uid in (e.get("history_fleet_uids") or [])
+        if uid in (e.get("history_fleet_uids") or []):
+            return True
         if uid in (e.get("declined_fleet_uids") or []):
             return False
         return e["status"] == "reported" or uid in e.get("notified_fleet_uids", [])
@@ -95,7 +97,7 @@ def can_view(user, e):
         if e.get("hospital_uid"):
             return e["hospital_uid"] == uid
         if uid in (e.get("declined_hospital_uids") or []):
-            return False
+            return e["status"] in ("completed", "cancelled")
         return e["status"] in ("reported", "dispatched", "on_scene", "transporting") or uid in e.get("notified_hospital_uids", [])
     return e.get("fleet_uid") == uid or e.get("hospital_uid") == uid
 

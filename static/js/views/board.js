@@ -25,6 +25,7 @@ export function board({ pick, empty, actions }) {
     h("div", { class: "row small", style: "margin-top:.25rem" },
       h("span", { class: "tag" }, STATUS[e.status] || e.status),
       app.user?.role === "hospital" && e.hospital_uid === app.user.uid ? h("span", { class: "tag good" }, "Accepted") : null,
+      app.user?.role === "fleet" && (e.fleet_cancellations || []).some((c) => c.uid === app.user.uid) && e.fleet_uid !== app.user.uid ? h("span", { class: "tag warn" }, "Cancelled by you") : null,
       h("span", { class: "muted" }, ago(e.created_ms))));
   }
 
@@ -83,7 +84,10 @@ export function board({ pick, empty, actions }) {
     const sameStructure = shown.id === cur.id &&
       shown.status === cur.status &&
       shown.assign === cur.assignment_status &&
+      shown.fleet === cur.fleet_uid &&
       shown.hosp === cur.hospital_uid &&
+      shown.handover === cur.handover_status &&
+      shown.cancels === (cur.fleet_cancellations?.length || 0) &&
       shown.mapCard;
 
     if (sameStructure) {
@@ -104,7 +108,10 @@ export function board({ pick, empty, actions }) {
       ms: cur.updated_ms,
       status: cur.status,
       assign: cur.assignment_status,
+      fleet: cur.fleet_uid,
       hosp: cur.hospital_uid,
+      handover: cur.handover_status,
+      cancels: cur.fleet_cancellations?.length || 0,
       mapCard,
       trackerSlot,
       factsSlot,
@@ -182,6 +189,9 @@ function facts(e) {
   if (e.patient_status) rows.push(["ER admission", e.patient_status.replace("_", " ")]);
   if (e.handover_status) rows.push(["Handover", { sent: "Waiting for hospital", accepted: "Accepted", declined: "Declined: " + (e.handover_note || "no reason given") }[e.handover_status]]);
   if (e.no_transport_reason) rows.push(["No transport", e.no_transport_reason]);
+  if (e.fleet_cancellations?.length) {
+    rows.push(["Ambulance cancellations", e.fleet_cancellations.map((c) => `${c.callsign}${c.driver_name ? ` (${c.driver_name})` : ""}: ${c.reason} · ${ago(c.ms)}`).join(" | ")]);
+  }
   return h("dl", { class: "facts" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
 }
 

@@ -61,9 +61,13 @@ def assign_ambulance(e, fleet, actor_name, auto=False):
         "updated_ms": ts,
     })
     save("ambulances", fleet["uid"], {"status": "ASSIGNED", "active_assignment": aid})
+    hist_fleets = list(e.get("history_fleet_uids") or [])
+    if fleet["uid"] not in hist_fleets:
+        hist_fleets.append(fleet["uid"])
     e.update(
         status="dispatched",
         fleet_uid=fleet["uid"],
+        history_fleet_uids=hist_fleets,
         fleet_callsign=fleet["callsign"],
         fleet_plate=fleet["plate"],
         fleet_driver_name=fleet.get("driver_name") or fleet.get("operator_name") or actor_name,

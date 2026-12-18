@@ -209,11 +209,13 @@ def list_emergencies():
     elif role == "fleet":
         cand = {r["id"]: r for r in query("emergencies", ("status", "==", "reported"))
                 + query("emergencies", ("notified_fleet_uids", "array_contains", uid))
+                + query("emergencies", ("history_fleet_uids", "array_contains", uid))
                 + query("emergencies", ("fleet_uid", "==", uid))}
         expire_stale_assignments(list(cand.values()))
         rows = [
             r for r in cand.values()
             if r.get("fleet_uid") == uid
+            or uid in (r.get("history_fleet_uids") or [])
             or (
                 r.get("status") == "reported"
                 and not r.get("fleet_uid")
@@ -399,37 +401,74 @@ def fleet_options(eid):
 @bp.post("/emergencies/<eid>/fleet-decline")
 @require_auth("fleet")
 def fleet_decline(eid):
-    """Assigned ambulance declines while ASSIGNED/EN_ROUTE; auto-reroutes to next nearest ambulance."""
+    """Assigned ambulance cancels its active order with a mandatory reason; records history, notifies all parties, and reopens/reroutes."""
     e = get_emergency(eid)
     if e.get("fleet_uid") != g.uid:
         raise ApiError("This call is not assigned to you", 403)
-    if e.get("assignment_status") not in ("ASSIGNED", "EN_ROUTE"):
-        raise ApiError("Cannot decline after arriving on scene", 409)
+    if e.get("status") not in ("dispatched", "on_scene", "transporting"):
+        raise ApiError("Cannot cancel after patient handover or completion", 409)
     reason = text(body(), "reason", 300, required=True)
     ts = now_ms()
+    callsign = e.get("fleet_callsign") or "Ambulance"
+    driver_name = e.get("fleet_driver_name") or g.user["name"]
+    prev_hospital_uid = e.get("hospital_uid")
+
     if e.get("assignment_id"):
-        save("fleet_assignments", e["assignment_id"], {"status": "DECLINED", "decline_reason": reason, "updated_ms": ts})
+        save("fleet_assignments", e["assignment_id"], {
+            "status": "CANCELLED",
+            "decline_reason": reason,
+            "cancel_reason": reason,
+            "cancelled_ms": ts,
+            "updated_ms": ts,
+        })
     save("ambulances", g.uid, {"status": "AVAILABLE", "active_assignment": None})
 
     declined = list(e.get("declined_fleet_uids") or [])
     if g.uid not in declined:
         declined.append(g.uid)
-    add_event(e, f"{e.get('fleet_callsign') or 'Ambulance'} declined ({reason}) — re-routing", g.user["name"])
+    hist_fleets = list(e.get("history_fleet_uids") or [])
+    if g.uid not in hist_fleets:
+        hist_fleets.append(g.uid)
+    cancellations = list(e.get("fleet_cancellations") or [])
+    cancellations.append({
+        "uid": g.uid,
+        "callsign": callsign,
+        "driver_name": driver_name,
+        "reason": reason,
+        "ms": ts,
+    })
+
+    add_event(e, f"{callsign} cancelled order (Reason: {reason}) — returned to dispatch", driver_name)
     e.update(
         status="reported",
+        reopened_ms=ts,
         fleet_uid=None,
         fleet_callsign=None,
         fleet_plate=None,
+        fleet_driver_name=None,
+        fleet_driver_photo=None,
         fleet_lat=None,
         fleet_lng=None,
         fleet_location_ms=None,
         assignment_id=None,
         assignment_status=None,
         declined_fleet_uids=declined,
+        history_fleet_uids=hist_fleets,
+        fleet_cancellations=cancellations,
         eta_min=None,
     )
     save_emergency(e)
-    log_system("fleet_declined", g.uid, "fleet", eid, {"reason": reason})
+    log_system("fleet_declined", g.uid, "fleet", eid, {"reason": reason, "callsign": callsign})
+
+    notify(e["reporter_uid"], "fleet_cancelled", "Ambulance cancelled order",
+           f"{callsign} cancelled: {reason}. Searching for the next available ambulance.", eid)
+    if prev_hospital_uid:
+        notify(prev_hospital_uid, "fleet_cancelled", "Assigned ambulance cancelled",
+               f"{callsign} cancelled {eid}: {reason}. Reassigning ambulance.", eid)
+    for admin_user in query("users", ("role", "==", "admin")):
+        notify(admin_user["uid"], "fleet_cancelled", f"Ambulance cancelled {eid}",
+               f"{callsign} ({driver_name}) cancelled: {reason}", eid)
+
     rerouted = auto_dispatch_emergency(e, exclude_uids=declined) if current_app.config.get("AUTO_DISPATCH") else None
     return ok({"emergency": e, "rerouted": bool(rerouted)})
 

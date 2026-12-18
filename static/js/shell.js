@@ -32,12 +32,18 @@ function historyView() {
   const role = app.user.role;
   return board({
     pick: (es) => es.filter((e) => {
-      if (isOpen(e)) return false;
-      if (role === "victim") return e.reporter_uid === uid;
-      if (role === "volunteer") return e.notified_uids?.includes(uid);
-      if (role === "fleet") return e.fleet_uid === uid;
-      if (role === "hospital") return e.hospital_uid === uid;
-      return true;
+      if (role === "victim") return !isOpen(e) && e.reporter_uid === uid;
+      if (role === "volunteer") return !isOpen(e) && e.notified_uids?.includes(uid);
+      if (role === "fleet") {
+        const wasCancelledByMe = (e.fleet_cancellations || []).some((c) => c.uid === uid)
+          || (e.timed_out_fleet_uids || []).includes(uid);
+        if (wasCancelledByMe && e.fleet_uid !== uid) return true;
+        return !isOpen(e) && (e.fleet_uid === uid || (e.history_fleet_uids || []).includes(uid));
+      }
+      if (role === "hospital") {
+        return !isOpen(e) && (e.hospital_uid === uid || (e.declined_hospital_uids || []).includes(uid));
+      }
+      return !isOpen(e) || Boolean(e.fleet_cancellations?.length);
     }),
     empty: "No completed or cancelled emergencies in your history yet.",
     actions: () => [],
@@ -211,7 +217,7 @@ export function renderShell() {
   syncRoleGps();
   offChange = onChange(() => { drawBell(); syncRoleGps(); active?.update?.(); });
   setTimeout(() => { seeded = true; }, 2000);
-  const tick = setInterval(() => active?.update?.(), 60000);
+  const tick = setInterval(() => active?.update?.(), 5000);
   app.teardown = () => { offChange?.(); clearInterval(tick); stopAllGps(); active?.destroy?.(); };
 
   const side = h("aside", { class: "side" },

@@ -339,6 +339,44 @@ def test_hospital_multi_order_driver_photo_timeout_and_delete(env):
     call(c, "get", "/api/me", H("amb"), expect=403)
 
 
+def test_ambulance_cancel_reason_saved_in_all_histories(env):
+    c, backend, _, _ = env
+    register_all(c)
+    call(c, "patch", "/api/fleets/me", H("amb"), {"lat": 26.847, "lng": 80.946, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp"), {"lat": 26.86, "lng": 80.94, "beds_available": 6}, 200)
+
+    sos = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "cardiac", "severity": "critical", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Needs ambulance cancel check",
+    }, 201)
+    eid = sos["emergency"]["id"]
+
+    call(c, "post", f"/api/emergencies/{eid}/hospital-respond", H("hosp"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/fleet-respond", H("amb"), {"action": "accept"}, 200)
+
+    # Reason is required when cancelling
+    call(c, "post", f"/api/emergencies/{eid}/fleet-decline", H("amb"), {"reason": ""}, 400)
+
+    # Cancel with valid reason -> clears assignment, notifies victim & hospital, stays in amb history
+    cancelled = call(c, "post", f"/api/emergencies/{eid}/fleet-decline", H("amb"), {"reason": "Flat tire near bypass"}, 200)["emergency"]
+    assert cancelled["status"] == "reported" and cancelled["fleet_uid"] is None
+    assert cancelled["fleet_cancellations"][0]["reason"] == "Flat tire near bypass"
+    assert "amb" in cancelled["history_fleet_uids"]
+    assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
+
+    # Saved in ambulance, patient, hospital, and admin emergency records + incident_history
+    assert any(e["id"] == eid and e["fleet_cancellations"][0]["reason"] == "Flat tire near bypass"
+               for e in call(c, "get", "/api/emergencies", H("amb"))["emergencies"])
+    assert any(e["id"] == eid and e["fleet_cancellations"][0]["reason"] == "Flat tire near bypass"
+               for e in call(c, "get", "/api/emergencies", H("vic"))["emergencies"])
+    assert any(e["id"] == eid and e["fleet_cancellations"][0]["reason"] == "Flat tire near bypass"
+               for e in call(c, "get", "/api/emergencies", H("hosp"))["emergencies"])
+    assert any(e["id"] == eid and e["fleet_cancellations"][0]["reason"] == "Flat tire near bypass"
+               for e in call(c, "get", "/api/emergencies", H("boss"))["emergencies"])
+    assert "fleet_cancelled" in {n["type"] for n in call(c, "get", "/api/notifications", H("vic"))["notifications"]}
+    assert "fleet_cancelled" in {n["type"] for n in call(c, "get", "/api/notifications", H("hosp"))["notifications"]}
+
+
 def test_isolation_and_three_min_sos_auto_cancel(env):
     c, backend, _, _ = env
     register_all(c)
