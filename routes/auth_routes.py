@@ -3,8 +3,9 @@ from flask import Blueprint, current_app, g
 
 from auth import require_auth
 from constants import (HOSPITAL_FACILITIES, ROLES, SPECIALTIES, VEHICLE_TYPES, VOLUNTEER_SKILLS)
-from data import doc, jr, log_system, save
-from util import (ApiError, body, choice, now_ms, number, ok, phone, rate_limit, string_list, text)
+from data import delete_doc, doc, jr, log_system, query, save
+from services.dispatch import expire_stale_assignments
+from util import (ApiError, body, choice, now_ms, number, ok, phone, photo_data_url, rate_limit, string_list, text)
 
 bp = Blueprint("auth", __name__, url_prefix="/api")
 PROFILE_COLLECTION = {"volunteer": "volunteers", "fleet": "ambulances", "hospital": "hospitals"}
@@ -55,10 +56,14 @@ def register():
             "created_ms": ts,
         }
     elif role == "fleet":
+        d_photo = photo_data_url(b, "driver_photo") if "driver_photo" in b else ""
+        if d_photo:
+            user["photo_url"] = d_photo
         profile = {
             "uid": g.uid,
             "operator_name": name,
             "driver_name": text(b, "driver_name", 80) or name,
+            "driver_photo": d_photo,
             "phone": user["phone"],
             "callsign": text(b, "callsign", 30, required=True),
             "vehicle_type": choice(b, "vehicle_type", VEHICLE_TYPES),
@@ -109,6 +114,8 @@ def register():
 @bp.get("/me")
 @require_auth()
 def me():
+    if g.user["role"] == "fleet":
+        expire_stale_assignments(query("emergencies", ("fleet_uid", "==", g.uid)))
     return ok({"user": g.user, "profile": load_profile(g.user)})
 
 
@@ -121,6 +128,8 @@ def update_me():
         upd["name"] = text(b, "name", 80, required=True)
     if "phone" in b:
         upd["phone"] = phone(b, "phone")
+    if "photo_url" in b:
+        upd["photo_url"] = photo_data_url(b, "photo_url")
     if upd:
         upd["updated_ms"] = now_ms()
         save("users", g.uid, upd)
@@ -133,9 +142,36 @@ def update_me():
                 fleet_upd["operator_name"] = upd["name"]
             if "phone" in upd:
                 fleet_upd["phone"] = upd["phone"]
+            if "photo_url" in upd:
+                fleet_upd["driver_photo"] = upd["photo_url"]
             if fleet_upd:
                 save(col, g.uid, fleet_upd)
+            if "photo_url" in upd:
+                for active_e in query("emergencies", ("fleet_uid", "==", g.uid)):
+                    if active_e.get("status") not in ("completed", "cancelled"):
+                        save("emergencies", active_e["id"], {"fleet_driver_photo": upd["photo_url"]})
         elif col and g.user["role"] == "hospital" and "phone" in upd:
             save(col, g.uid, {"phone": upd["phone"]})
     updated_user = doc("users", g.uid)
     return ok({"user": updated_user, "profile": load_profile(updated_user)})
+
+
+@bp.delete("/me")
+@require_auth()
+def delete_me():
+    """Delete the signed-in user's profile, role record, and auth account."""
+    role = g.user["role"]
+    if role == "fleet":
+        f = doc("ambulances", g.uid)
+        if f and f.get("active_assignment"):
+            raise ApiError("Finish or release your active dispatch before deleting your account", 409)
+    col = PROFILE_COLLECTION.get(role)
+    if col:
+        delete_doc(col, g.uid)
+    delete_doc("users", g.uid)
+    log_system("account_deleted", g.uid, role, g.uid, {"email": g.user.get("email", "")})
+    try:
+        jr().delete_user(g.uid)
+    except Exception:
+        pass
+    return ok({"deleted": True})

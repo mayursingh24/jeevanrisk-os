@@ -5,7 +5,7 @@ from auth import require_auth
 from constants import CATEGORIES, OPEN_STATUSES, SEVERITIES
 from data import (add_event, can_view, doc, get_emergency, is_responder, log_system, notify, query,
                   release_resources, save, save_emergency)
-from services.dispatch import assign_ambulance, auto_dispatch_emergency
+from services.dispatch import assign_ambulance, auto_dispatch_emergency, expire_stale_assignment, expire_stale_assignments
 from services.matching import eta_minutes, haversine_km, rank_hospitals
 from util import ApiError, body, boolean, choice, new_id, now_ms, number, ok, phone, rate_limit, text
 
@@ -200,9 +200,11 @@ def list_emergencies():
     role, uid = g.user["role"], g.uid
     if role == "victim":
         rows = query("emergencies", ("reporter_uid", "==", uid))
+        expire_stale_assignments(rows)
     elif role == "volunteer":
         rows = query("emergencies", ("notified_uids", "array_contains", uid))
     elif role == "fleet":
+        expire_stale_assignments(query("emergencies", ("fleet_uid", "==", uid)))
         rows = {r["id"]: r for r in query("emergencies", ("status", "==", "reported"))
                 + query("emergencies", ("notified_fleet_uids", "array_contains", uid))
                 + query("emergencies", ("fleet_uid", "==", uid))}.values()
@@ -222,6 +224,7 @@ def list_emergencies():
 @require_auth()
 def get_one(eid):
     e = get_emergency(eid)
+    expire_stale_assignment(e)
     if not can_view(g.user, e):
         raise ApiError("You do not have access to this emergency", 403)
     return ok({"emergency": e})
@@ -412,6 +415,7 @@ def fleet_decline(eid):
 def fleet_respond(eid):
     """Broadcast first-accept-wins for available ambulances: accept claims the call, reject hides it."""
     e = get_emergency(eid)
+    expire_stale_assignment(e)
     action = choice(body(), "action", ("accept", "reject"))
     if e["status"] not in OPEN_STATUSES:
         raise ApiError("This emergency is closed", 409)

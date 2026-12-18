@@ -133,3 +133,21 @@ def boolean(b, key, default=False):
     if not isinstance(v, bool):
         raise ApiError(f"{_label(key).capitalize()} must be true or false")
     return v
+
+
+def photo_data_url(b, key="photo_url"):
+    v = b.get(key)
+    if v is None or v == "":
+        return ""
+    if not isinstance(v, str):
+        raise ApiError(f"{_label(key).capitalize()} must be a valid image")
+    v = v.strip()
+    if v.startswith("data:image/"):
+        if not re.match(r"^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$", v):
+            raise ApiError("Unsupported image format. Use PNG, JPEG, or WebP.")
+        if len(v) > 200_000:
+            raise ApiError("Profile photo is too large (max ~150 KB)")
+        return v
+    if v.startswith("https://") and len(v) <= 500:
+        return v
+    raise ApiError("Profile photo must be an uploaded image or https:// URL")

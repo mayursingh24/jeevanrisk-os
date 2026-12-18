@@ -34,6 +34,9 @@ def init_demo_backend():
             else:
                 self.store[self.id] = copy.deepcopy(value)
 
+        def delete(self):
+            self.store.pop(self.id, None)
+
     class Query:
         def __init__(self, store, filters=()):
             self.store = store
@@ -76,6 +79,7 @@ def init_demo_backend():
         db=DB(),
         verify=verify,
         set_claims=lambda uid, value: claims.__setitem__(uid, value),
+        delete_user=lambda uid: claims.pop(uid, None),
     )
 
 
@@ -101,4 +105,5 @@ def init_firebase(config):
         db=firestore.client(),
         verify=auth.verify_id_token,
         set_claims=auth.set_custom_user_claims,
+        delete_user=auth.delete_user,
     )

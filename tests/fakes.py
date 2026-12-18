@@ -50,6 +50,9 @@ class Doc:
         else:
             self.store[self.id] = copy.deepcopy(data)
 
+    def delete(self):
+        self.store.pop(self.id, None)
+
 
 class Col(Query):
     def document(self, id):
@@ -72,4 +75,9 @@ def fake_backend():
         uid, email, verified = token.split("|")
         return {"uid": uid, "email": email, "email_verified": verified == "1"}
 
-    return SimpleNamespace(db=FakeDB(), verify=verify, set_claims=lambda uid, c: claims.__setitem__(uid, c)), claims
+    return SimpleNamespace(
+        db=FakeDB(),
+        verify=verify,
+        set_claims=lambda uid, c: claims.__setitem__(uid, c),
+        delete_user=lambda uid: claims.pop(uid, None),
+    ), claims

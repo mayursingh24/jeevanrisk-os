@@ -335,3 +335,31 @@ export function infiniteSlider({ items, gap = 24, reverse = false }) {
   }));
   return h("div", { class: "inf-slider" }, track);
 }
+
+export function compressImageFile(file, maxSize = 200) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith("image/")) {
+      reject(new Error("Select an image file (PNG, JPEG, or WebP)."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read that image."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image file."));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const hPx = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = hPx;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, hPx);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}

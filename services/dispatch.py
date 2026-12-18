@@ -1,7 +1,8 @@
 """112-grade automated ambulance dispatch, capability matching, and re-routing engine."""
 from flask import g
 
-from data import add_event, log_system, notify, query, save, save_emergency
+from constants import ASSIGNMENT_TIMEOUT_MS
+from data import add_event, doc, log_system, notify, query, save, save_emergency
 from services.matching import eta_minutes, haversine_km, rank_hospitals
 from util import ApiError, new_id, now_ms
 
@@ -65,6 +66,8 @@ def assign_ambulance(e, fleet, actor_name, auto=False):
         fleet_uid=fleet["uid"],
         fleet_callsign=fleet["callsign"],
         fleet_plate=fleet["plate"],
+        fleet_driver_name=fleet.get("driver_name") or fleet.get("operator_name") or actor_name,
+        fleet_driver_photo=fleet.get("driver_photo") or "",
         fleet_lat=fleet.get("lat"),
         fleet_lng=fleet.get("lng"),
         fleet_location_ms=fleet.get("location_ms"),
@@ -88,6 +91,68 @@ def assign_ambulance(e, fleet, actor_name, auto=False):
     if fleet["uid"] != actor_uid:
         notify(fleet["uid"], "dispatch", "PRIORITY DISPATCH: New SOS assigned",
                f"{e['id']} ({e['severity']}): open Dispatch immediately.", e["id"])
+
+
+def expire_stale_assignment(e, ts=None):
+    """Release an ambulance assignment that has remained active past the 2-hour timeout."""
+    if not e or not e.get("fleet_uid"):
+        return False
+    if e.get("status") not in ("dispatched", "on_scene", "transporting"):
+        return False
+    now = ts if ts is not None else now_ms()
+    started = e.get("dispatched_ms") or e.get("updated_ms") or 0
+    if not started or (now - started) < ASSIGNMENT_TIMEOUT_MS:
+        return False
+
+    old_uid = e["fleet_uid"]
+    old_callsign = e.get("fleet_callsign") or "Ambulance"
+    if e.get("assignment_id"):
+        save("fleet_assignments", e["assignment_id"], {
+            "status": "TIMED_OUT",
+            "timed_out_ms": now,
+            "updated_ms": now,
+        })
+    f = doc("ambulances", old_uid)
+    if f:
+        save("ambulances", old_uid, {"status": "AVAILABLE", "active_assignment": None})
+
+    timed_out = list(e.get("timed_out_fleet_uids") or [])
+    if old_uid not in timed_out:
+        timed_out.append(old_uid)
+    add_event(e, f"{old_callsign} assignment timed out after 2 hours — returned to dispatch pool", "System")
+    e.update(
+        status="reported",
+        fleet_uid=None,
+        fleet_callsign=None,
+        fleet_plate=None,
+        fleet_driver_name=None,
+        fleet_driver_photo=None,
+        fleet_lat=None,
+        fleet_lng=None,
+        fleet_location_ms=None,
+        assignment_id=None,
+        assignment_status=None,
+        eta_min=None,
+        timed_out_fleet_uids=timed_out,
+    )
+    save_emergency(e)
+    log_system("assignment_timed_out", old_uid, "system", e["id"], {"callsign": old_callsign})
+    notify(old_uid, "assignment_timeout", "Active order timed out (2h)",
+           f"{e['id']} expired after 2 hours and was returned to dispatch.", e["id"])
+    notify(e["reporter_uid"], "assignment_timeout", "Ambulance reassignment",
+           f"{old_callsign} timed out after 2 hours. {e['id']} is open for the nearest unit.", e["id"])
+    return True
+
+
+def expire_stale_assignments(emergencies=None):
+    """Check open assigned emergencies and expire any past the 2-hour timeout."""
+    ts = now_ms()
+    items = emergencies if emergencies is not None else query("emergencies")
+    changed = False
+    for e in items:
+        if expire_stale_assignment(e, ts=ts):
+            changed = True
+    return changed
 
 
 def auto_dispatch_emergency(e, exclude_uids=None):

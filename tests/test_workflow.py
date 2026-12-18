@@ -290,3 +290,51 @@ def test_broadcast_first_accept_wins_race(env):
     assert geo["lat"] == 26.8612 and geo["lng"] == 80.9415 and geo["source"] == "google_maps_link"
     call(c, "get", "/api/geocode?q=https://evil.example.com/@26.86,80.94", H("hosp"), expect=400)
 
+
+def test_hospital_multi_order_driver_photo_timeout_and_delete(env):
+    c, backend, claims, _ = env
+    register_all(c)
+    sample_photo = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/"
+
+    # Driver uploads profile photo and goes AVAILABLE
+    call(c, "patch", "/api/fleets/me", H("amb"), {
+        "lat": 26.847, "lng": 80.946, "status": "AVAILABLE", "driver_photo": sample_photo,
+    }, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp"), {"lat": 26.86, "lng": 80.94, "beds_available": 5}, 200)
+
+    # Create two separate emergencies and verify the same hospital can accept both
+    s1 = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "cardiac", "severity": "critical", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Case 1",
+    }, 201)["emergency"]["id"]
+    s2 = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "trauma", "severity": "high", "lat": LUCKNOW[0] + 0.01, "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Case 2",
+    }, 201)["emergency"]["id"]
+
+    call(c, "post", f"/api/emergencies/{s1}/hospital-respond", H("hosp"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{s2}/hospital-respond", H("hosp"), {"action": "accept"}, 200)
+    hosp_list = call(c, "get", "/api/emergencies", H("hosp"), expect=200)["emergencies"]
+    assert {e["id"] for e in hosp_list if e.get("hospital_uid") == "hosp"} == {s1, s2}
+
+    # Ambulance accepts s1 -> driver photo is visible to both patient and hospital
+    call(c, "post", f"/api/emergencies/{s1}/fleet-respond", H("amb"), {"action": "accept"}, 200)
+    pat_view = call(c, "get", f"/api/emergencies/{s1}", H("vic"), expect=200)["emergency"]
+    hosp_view = call(c, "get", f"/api/emergencies/{s1}", H("hosp"), expect=200)["emergency"]
+    assert pat_view["fleet_driver_photo"] == sample_photo
+    assert hosp_view["fleet_driver_photo"] == sample_photo
+
+    # Active ambulance cannot delete account mid-order
+    call(c, "delete", "/api/me", H("amb"), expect=409)
+
+    # Simulate 2 hours + 1 second elapsed -> active order times out and frees ambulance
+    backend.db.collection("emergencies").document(s1).set({"dispatched_ms": 1}, merge=True)
+    timed_out_view = call(c, "get", f"/api/emergencies/{s1}", H("vic"), expect=200)["emergency"]
+    assert timed_out_view["status"] == "reported" and timed_out_view["fleet_uid"] is None
+    assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
+
+    # Now ambulance can delete account cleanly
+    call(c, "delete", "/api/me", H("amb"), expect=200)
+    assert "amb" not in claims
+    call(c, "get", "/api/me", H("amb"), expect=403)
+

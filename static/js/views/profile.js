@@ -1,7 +1,8 @@
 import { api } from "../api.js";
+import { logout } from "../firebase.js";
 import { app } from "../state.js";
 import { data } from "../store.js";
-import { ago, activitiesCard, field, h, runActionButton, svgIcon, switchList } from "../ui.js";
+import { ago, activitiesCard, compressImageFile, confirmDialog, field, h, runActionButton, svgIcon, switchList, toast } from "../ui.js";
 
 const ROLE_TITLES = {
   victim: "Emergency Reporter",
@@ -18,6 +19,22 @@ function initials(name) {
 function openEditModal(u, onSaved) {
   const name = h("input", { type: "text", value: u.name, maxlength: 80, required: true });
   const phone = h("input", { type: "tel", value: u.phone, maxlength: 20, required: true });
+  let photoUrl = u.photo_url || app.profile?.driver_photo || "";
+  const photoPreview = h("div", { class: "driver-avatar" },
+    photoUrl ? h("img", { src: photoUrl, alt: u.name }) : initials(u.name));
+  const photoInput = h("input", {
+    type: "file",
+    accept: "image/*",
+    style: "display:none",
+    onchange: async () => {
+      const f = photoInput.files?.[0];
+      if (!f) return;
+      try {
+        photoUrl = await compressImageFile(f, 200);
+        photoPreview.replaceChildren(h("img", { src: photoUrl, alt: u.name }));
+      } catch (ex) { err.textContent = ex.message; }
+    },
+  });
   const err = h("p", { class: "error", role: "alert" });
   const overlay = h("div", { class: "modal-backdrop", role: "dialog", "aria-modal": "true" });
   const close = () => overlay.remove();
@@ -33,7 +50,7 @@ function openEditModal(u, onSaved) {
       { label: "Saving Profile" },
     ],
     fn: async () => {
-      const r = await api("/me", { method: "PATCH", body: { name: name.value, phone: phone.value } });
+      const r = await api("/me", { method: "PATCH", body: { name: name.value, phone: phone.value, photo_url: photoUrl } });
       app.user = r.user;
       if (r.profile) app.profile = r.profile;
       close();
@@ -47,6 +64,17 @@ function openEditModal(u, onSaved) {
       h("h2", {}, "Edit Profile"),
       h("button", { type: "button", class: "btn ghost sm", onclick: close, "aria-label": "Close" }, svgIcon("M18 6L6 18M6 6l12 12", 16))),
     h("form", { onsubmit: saveAction.execute },
+      h("div", { class: "field" },
+        h("label", {}, "Profile photo"),
+        h("div", { class: "row" },
+          photoPreview,
+          photoInput,
+          h("button", { type: "button", class: "btn sm", onclick: () => photoInput.click() }, "Upload Photo"),
+          h("button", {
+            type: "button",
+            class: "btn ghost sm",
+            onclick: () => { photoUrl = ""; photoPreview.replaceChildren(initials(u.name)); },
+          }, "Remove"))),
       field("Full name", name),
       field("Contact phone", phone),
       err,
@@ -103,9 +131,41 @@ export function profileView() {
       },
     ]);
 
+    const avatarSrc = u.photo_url || p?.driver_photo || "";
+    const accountActions = h("div", { class: "profile-card account-actions" },
+      h("h3", { style: "margin-bottom:10px;text-align:left" }, "Account"),
+      h("div", { class: "row", style: "justify-content:space-between;width:100%" },
+        h("button", {
+          type: "button",
+          class: "btn",
+          style: "flex:1",
+          onclick: () => logout(),
+        }, svgIcon("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9", 16), "Sign out"),
+        h("button", {
+          type: "button",
+          class: "btn danger",
+          style: "flex:1",
+          onclick: async () => {
+            const ok = await confirmDialog({
+              title: "Delete Account",
+              message: "Permanently delete your JeevanRisk OS account and profile? This action cannot be undone.",
+              confirmLabel: "Delete Account",
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              await api("/me", { method: "DELETE" });
+              toast("Account deleted");
+              await logout();
+            } catch (ex) {
+              toast(ex.message || "Could not delete account", "error");
+            }
+          },
+        }, svgIcon("M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", 16), "Delete account")));
+
     stage.replaceChildren(
       h("div", { class: "profile-card" },
-        h("div", { class: "profile-avatar" }, initials(u.name)),
+        h("div", { class: "profile-avatar" }, avatarSrc ? h("img", { src: avatarSrc, alt: u.name }) : initials(u.name)),
         h("h2", { class: "profile-name" }, u.name),
         h("p", { class: "profile-role" }, ROLE_TITLES[u.role] || u.role),
         h("div", { class: "profile-meta" },
@@ -114,7 +174,8 @@ export function profileView() {
           h("div", {}, h("span", {}, "Status"), h("span", {}, verified ? h("span", { class: "tag good" }, "Verified") : h("span", { class: "tag warn" }, "Pending"))),
           u.updated_ms ? h("div", {}, h("span", {}, "Updated"), h("span", {}, ago(u.updated_ms))) : null),
         editBtn),
-      prefs);
+      prefs,
+      accountActions);
   }
 
   renderCard();

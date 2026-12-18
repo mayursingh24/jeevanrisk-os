@@ -24,6 +24,7 @@ export function board({ pick, empty, actions }) {
     h("span", { class: "t" }, h("span", {}, catLabel(e)), sevBadge(e.severity)),
     h("div", { class: "row small", style: "margin-top:.25rem" },
       h("span", { class: "tag" }, STATUS[e.status] || e.status),
+      app.user?.role === "hospital" && e.hospital_uid === app.user.uid ? h("span", { class: "tag good" }, "Accepted") : null,
       h("span", { class: "muted" }, ago(e.created_ms))));
   }
 
@@ -149,7 +150,14 @@ function facts(e) {
   rows.push(["Volunteers", vols.length ? vols.map((v) => `${v.name}${v.verified ? " (Verified)" : ""}${v.status ? " · " + v.status.replace("_", " ") : ""}`).join(", ") : "None accepted yet"]);
   if (e.fleet_callsign) {
     const locNote = e.fleet_location_ms ? `, GPS ${ago(e.fleet_location_ms)}` : "";
-    rows.push(["Ambulance", `${e.fleet_callsign} (${e.fleet_plate}), ${ASSIGN[e.assignment_status] || e.assignment_status || ""}` + (e.eta_min && ["ASSIGNED", "EN_ROUTE"].includes(e.assignment_status) ? `, estimated ${e.eta_min} min` : "") + locNote]);
+    const driverInitial = (e.fleet_driver_name || e.fleet_callsign || "D").slice(0, 2).toUpperCase();
+    const ambText = `${e.fleet_callsign} (${e.fleet_plate}), ${ASSIGN[e.assignment_status] || e.assignment_status || ""}` + (e.eta_min && ["ASSIGNED", "EN_ROUTE"].includes(e.assignment_status) ? `, estimated ${e.eta_min} min` : "") + locNote;
+    rows.push(["Ambulance", h("div", { class: "driver-chip" },
+      h("span", { class: "driver-avatar sm" },
+        e.fleet_driver_photo ? h("img", { src: e.fleet_driver_photo, alt: e.fleet_driver_name || "Driver" }) : driverInitial),
+      h("div", {},
+        e.fleet_driver_name ? h("div", { style: "font-weight:600" }, e.fleet_driver_name) : null,
+        h("div", { class: "small" }, ambText)))]);
   }
   if (!e.hospital_name && e.recommended_hospital) {
     rows.push(["Suggested hospital", `${e.recommended_hospital.name} (~${e.recommended_hospital.distance_km} km, score ${e.recommended_hospital.score}/100)`]);

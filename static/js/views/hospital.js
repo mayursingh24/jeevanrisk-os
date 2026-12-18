@@ -14,6 +14,7 @@ function incoming() {
   const p = app.profile || {};
   const bedsTag = h("span", { class: "tag num" }, `Beds: ${p.beds_available ?? 0}/${p.beds_total ?? 0}`);
   const icuTag = h("span", { class: "tag num" }, `ICU: ${p.icu_available ?? 0}/${p.icu_total ?? 0}`);
+  const activeTag = h("span", { class: "tag good num" }, "Active: 0");
   const statusMsg = h("span", { class: "small muted" }, p.accepting ? "ER live — receiving alerts" : "ER paused");
 
   const sw = switchControl({
@@ -51,6 +52,7 @@ function incoming() {
   const liveBar = h("div", { class: "panel row", style: "justify-content:space-between" },
     h("div", { class: "row" },
       h("label", { class: "toggle", for: "hosp-live-accept" }, sw.el, h("strong", {}, "Accepting Patients")),
+      activeTag,
       bedsTag,
       act("-1 Bed", "sm", () => adjustBed("beds_available", -1)),
       act("+1 Bed", "sm", () => adjustBed("beds_available", 1)),
@@ -76,8 +78,13 @@ function incoming() {
         h("p", { class: "small", style: "margin:0" },
           h("strong", {}, "Reported difficulties: "),
           e.description || e.additional_info || "No details recorded yet."),
-        e.fleet_callsign ? h("p", { class: "small muted", style: "margin:4px 0 0" },
-          `Dispatched ambulance: ${e.fleet_callsign}${e.eta_min ? ` (~${e.eta_min} min ETA)` : ""}`) : null);
+        e.fleet_callsign ? h("div", { class: "driver-chip", style: "margin-top:6px" },
+          h("span", { class: "driver-avatar sm" },
+            e.fleet_driver_photo
+              ? h("img", { src: e.fleet_driver_photo, alt: e.fleet_driver_name || "Driver" })
+              : (e.fleet_driver_name || e.fleet_callsign || "D").slice(0, 2).toUpperCase()),
+          h("span", { class: "small muted" },
+            `Dispatched ambulance: ${e.fleet_driver_name ? `${e.fleet_driver_name} · ` : ""}${e.fleet_callsign}${e.eta_min ? ` (~${e.eta_min} min ETA)` : ""}`)) : null);
 
       if (!e.hospital_uid) {
         return [prepBrief, h("section", { class: "sub" },
@@ -108,7 +115,12 @@ function incoming() {
       return parts;
     },
   });
-  return { el: h("div", {}, liveBar, b.el), update: b.update };
+  const update = () => {
+    const mineCount = Object.values(data.emergencies).filter((e) => e.hospital_uid === app.user.uid && isOpen(e)).length;
+    activeTag.textContent = `Active: ${mineCount}`;
+    b.update();
+  };
+  return { el: h("div", {}, liveBar, b.el), update };
 }
 
 function respond(ho) {

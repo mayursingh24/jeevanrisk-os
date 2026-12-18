@@ -9,9 +9,9 @@ from auth import require_auth
 from constants import (ASSIGNMENT_FLOW, ER_STATUSES, EMERGENCY_STATUS_FOR, HOSPITAL_FACILITIES,
                        NEXT_STEP, OPEN_STATUSES, SPECIALTIES, STEP_TIMESTAMP, VEHICLE_TYPES, VOLUNTEER_SKILLS)
 from data import (add_event, doc, get_emergency, log_system, notify, query, release_resources, save, save_emergency)
-from services.dispatch import assign_ambulance
+from services.dispatch import assign_ambulance, expire_stale_assignments
 from services.matching import eta_minutes, haversine_km
-from util import (ApiError, body, boolean, choice, new_id, now_ms, number, ok, string_list, text)
+from util import (ApiError, body, boolean, choice, new_id, now_ms, number, ok, photo_data_url, string_list, text)
 
 bp = Blueprint("responders", __name__, url_prefix="/api")
 
@@ -132,6 +132,7 @@ def update_volunteer():
 @bp.patch("/fleets/me")
 @require_auth("fleet")
 def update_fleet():
+    expire_stale_assignments(query("emergencies", ("fleet_uid", "==", g.uid)))
     b, f, upd = body(), doc("ambulances", g.uid), {}
     _location(b, upd)
     if "status" in b:
@@ -146,19 +147,31 @@ def update_fleet():
         upd["plate"] = text(b, "plate", 20, required=True).upper()
     if "driver_name" in b:
         upd["driver_name"] = text(b, "driver_name", 80, required=True)
+    if "driver_photo" in b:
+        upd["driver_photo"] = photo_data_url(b, "driver_photo")
+        save("users", g.uid, {"photo_url": upd["driver_photo"], "updated_ms": now_ms()})
     if "vehicle_type" in b:
         upd["vehicle_type"] = choice(b, "vehicle_type", VEHICLE_TYPES)
     save("ambulances", g.uid, upd)
-    # Sync live ambulance GPS location onto its active emergency if assigned
-    if "lat" in upd and f.get("active_assignment"):
+    # Sync live ambulance GPS, callsign, driver name & photo onto its active emergency if assigned
+    if f.get("active_assignment") and any(k in upd for k in ("lat", "callsign", "plate", "driver_name", "driver_photo")):
         active_es = [x for x in query("emergencies", ("fleet_uid", "==", g.uid)) if x["status"] in OPEN_STATUSES]
         for active_e in active_es:
-            active_e.update(
-                fleet_lat=upd["lat"],
-                fleet_lng=upd["lng"],
-                fleet_location_ms=upd["location_ms"],
-                eta_min=eta_minutes(haversine_km(active_e["lat"], active_e["lng"], upd["lat"], upd["lng"])),
-            )
+            if "lat" in upd:
+                active_e.update(
+                    fleet_lat=upd["lat"],
+                    fleet_lng=upd["lng"],
+                    fleet_location_ms=upd["location_ms"],
+                    eta_min=eta_minutes(haversine_km(active_e["lat"], active_e["lng"], upd["lat"], upd["lng"])),
+                )
+            if "callsign" in upd:
+                active_e["fleet_callsign"] = upd["callsign"]
+            if "plate" in upd:
+                active_e["fleet_plate"] = upd["plate"]
+            if "driver_name" in upd:
+                active_e["fleet_driver_name"] = upd["driver_name"]
+            if "driver_photo" in upd:
+                active_e["fleet_driver_photo"] = upd["driver_photo"]
             save_emergency(active_e)
     return ok({"profile": doc("ambulances", g.uid)})
 
@@ -167,6 +180,7 @@ def update_fleet():
 @require_auth("fleet")
 def update_fleet_location():
     """Live GPS telemetry update from an active ambulance device."""
+    expire_stale_assignments(query("emergencies", ("fleet_uid", "==", g.uid)))
     b = body()
     lat = number(b, "lat", -90, 90, required=True)
     lng = number(b, "lng", -180, 180, required=True)

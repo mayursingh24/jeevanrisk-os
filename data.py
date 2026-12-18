@@ -23,6 +23,10 @@ def save(collection, doc_id, data):
     jr().db.collection(collection).document(doc_id).set(clean, merge=True)
 
 
+def delete_doc(collection, doc_id):
+    jr().db.collection(collection).document(doc_id).delete()
+
+
 def query(collection, *filters):
     q = jr().db.collection(collection)
     for field, op, value in filters:

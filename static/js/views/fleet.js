@@ -4,7 +4,7 @@ import { getCurrentPosition, gpsState, onGpsUpdate, syncRoleGps } from "../gps.j
 import { viewOnMapCard } from "../map.js";
 import { app } from "../state.js";
 import { data } from "../store.js";
-import { act, ago, ASSIGN, field, forget, h, keep, run, runActionButton, switchControl } from "../ui.js";
+import { act, ago, ASSIGN, compressImageFile, field, forget, h, keep, run, runActionButton, switchControl } from "../ui.js";
 import { board, handoverSummary, isOpen } from "./board.js";
 
 export const fleetViews = [
@@ -96,7 +96,16 @@ const NEXT_LABEL = {
 export function lifecycle(e) {
   const cur = e.assignment_status;
   const url = `/emergencies/${e.id}/advance`;
-  const sec = h("section", { class: "sub" }, h("h3", {}, "Ambulance status"),
+  const timeoutMs = 2 * 60 * 60 * 1000;
+  const leftMs = e.dispatched_ms ? Math.max(0, timeoutMs - (Date.now() - e.dispatched_ms)) : null;
+  const leftMin = leftMs !== null ? Math.ceil(leftMs / 60000) : null;
+  const timeoutText = leftMin === null ? "" : (leftMin <= 0
+    ? "Order timed out (2h) — refreshing"
+    : `Auto-timeout in ${Math.floor(leftMin / 60)}h ${leftMin % 60}m`);
+  const sec = h("section", { class: "sub" },
+    h("div", { class: "row", style: "justify-content:space-between" },
+      h("h3", {}, "Ambulance status"),
+      timeoutText ? h("span", { class: "tag " + (leftMin <= 15 ? "warn" : "") }, timeoutText) : null),
     h("div", { class: "row" }, Object.entries(ASSIGN).map(([k, l]) => h("span", { class: "tag " + (k === cur ? "good" : "") }, l))));
   if (NEXT_LABEL[cur]) sec.append(h("div", { class: "row", style: "margin-top:.75rem" },
     act(NEXT_LABEL[cur], "primary", () => api(url, { method: "POST", body: {} }))));
@@ -272,6 +281,22 @@ function vehicle() {
   const callsign = h("input", { type: "text", value: p.callsign, maxlength: 30 });
   const plate = h("input", { type: "text", value: p.plate, maxlength: 20 });
   const driver = h("input", { type: "text", value: p.driver_name || p.operator_name || "", maxlength: 80 });
+  let driverPhoto = p.driver_photo || app.user?.photo_url || "";
+  const photoPreview = h("div", { class: "driver-avatar" },
+    driverPhoto ? h("img", { src: driverPhoto, alt: p.driver_name || "Driver" }) : (p.driver_name || p.callsign || "D").slice(0, 2).toUpperCase());
+  const photoInput = h("input", {
+    type: "file",
+    accept: "image/*",
+    style: "display:none",
+    onchange: async () => {
+      const f = photoInput.files?.[0];
+      if (!f) return;
+      try {
+        driverPhoto = await compressImageFile(f, 200);
+        photoPreview.replaceChildren(h("img", { src: driverPhoto, alt: driver.value || "Driver" }));
+      } catch (ex) { err.textContent = ex.message; }
+    },
+  });
   const type = h("select", { value: p.vehicle_type }, Object.entries(app.meta.vehicleTypes).map(([k, v]) => h("option", { value: k }, v)));
   const isBusy = Boolean(p.active_assignment);
   const avail = h("input", { type: "checkbox", checked: p.status === "AVAILABLE", disabled: isBusy });
@@ -285,17 +310,35 @@ function vehicle() {
       class: "panel",
       onsubmit: async (ev) => {
         ev.preventDefault();
-        const body = { callsign: callsign.value, plate: plate.value, driver_name: driver.value, vehicle_type: type.value };
+        const body = { callsign: callsign.value, plate: plate.value, driver_name: driver.value, driver_photo: driverPhoto, vehicle_type: type.value };
         if (!avail.disabled) body.status = avail.checked ? "AVAILABLE" : "OFFLINE";
         const pos = loc.get();
         if (pos) Object.assign(body, pos);
         const r = await run(save, () => api("/fleets/me", { method: "PATCH", body }), "Saved", err);
-        if (r && r.profile) { app.profile = r.profile; syncRoleGps(); }
+        if (r && r.profile) {
+          app.profile = r.profile;
+          if (app.user) app.user.photo_url = driverPhoto;
+          syncRoleGps();
+        }
       },
     },
     h("h2", {}, "Vehicle & Fleet Management"),
     isBusy ? h("p", {}, h("span", { class: "tag warn" }, "On a call (" + p.status + ")"), " Finish the assignment to change availability.") : null,
     h("label", { class: "toggle field" }, avail, h("span", {}, "Available for dispatch")),
+    h("div", { class: "field" },
+      h("label", {}, "Driver profile photo (visible to patient & hospital)"),
+      h("div", { class: "row" },
+        photoPreview,
+        photoInput,
+        h("button", { type: "button", class: "btn sm", onclick: () => photoInput.click() }, "Upload Driver Photo"),
+        h("button", {
+          type: "button",
+          class: "btn ghost sm",
+          onclick: () => {
+            driverPhoto = "";
+            photoPreview.replaceChildren((driver.value || p.callsign || "D").slice(0, 2).toUpperCase());
+          },
+        }, "Remove"))),
     h("div", { class: "grid2" }, field("Callsign", callsign), field("Number plate", plate), field("Driver name", driver), field("Vehicle type", type)),
     loc.el,
     gpsStatus,
