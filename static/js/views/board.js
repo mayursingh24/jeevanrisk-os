@@ -72,7 +72,12 @@ export function board({ pick, empty, actions }) {
     let cur = items.find((e) => e.id === selected);
     if (!cur && items.length) { cur = items[0]; selected = cur.id; list.replaceChildren(...items.map(row)); }
     if (!cur) { selected = null; shown = {}; panel.replaceChildren(h("p", { class: "empty" }, "Nothing selected.")); return; }
-    if (shown.id === cur.id && shown.ms === cur.updated_ms) return;
+    if (shown.id === cur.id && shown.ms === cur.updated_ms) {
+      if (cur.status === "reported" && shown.factsSlot) {
+        shown.factsSlot.replaceWith(shown.factsSlot = facts(cur));
+      }
+      return;
+    }
     if (typing()) return;
 
     const sameStructure = shown.id === cur.id &&
@@ -143,6 +148,13 @@ function facts(e) {
     ["What happened", e.description || "No description given"],
     ["People affected", String(e.people_affected || 1)],
   ];
+  if (e.status === "reported") {
+    const anchor = e.reopened_ms || e.created_ms || 0;
+    const remSec = anchor ? Math.max(0, Math.ceil((3 * 60 * 1000 - (Date.now() - anchor)) / 1000)) : 0;
+    rows.push(["SOS wait limit", remSec > 0
+      ? `Auto-cancels in ${Math.floor(remSec / 60)}m ${remSec % 60}s if no ambulance accepts`
+      : "Expired (3 min limit reached — send a new SOS)"]);
+  }
   if (e.address) rows.push(["Address", e.address]);
   if (e.additional_info) rows.push(["Additional info", e.additional_info]);
   rows.push(["Reporter", e.reporter_name], ["Contact", telLink(e.contact_phone)]);
@@ -163,7 +175,8 @@ function facts(e) {
     rows.push(["Suggested hospital", `${e.recommended_hospital.name} (~${e.recommended_hospital.distance_km} km, score ${e.recommended_hospital.score}/100)`]);
   }
   if (e.hospital_name) {
-    const hParts = [e.hospital_name, e.hospital_address].filter(Boolean).join(" · ");
+    const gpsNote = e.hospital_lat != null ? `GPS ${e.hospital_lat.toFixed(5)}, ${e.hospital_lng.toFixed(5)}` : "";
+    const hParts = [e.hospital_name, e.hospital_address, gpsNote].filter(Boolean).join(" · ");
     rows.push(["Hospital", e.hospital_lat != null ? h("span", {}, hParts + " ", h("a", { href: `https://www.google.com/maps/dir/?api=1&destination=${e.hospital_lat},${e.hospital_lng}`, target: "_blank", rel: "noopener noreferrer" }, "Directions")) : hParts]);
   }
   if (e.patient_status) rows.push(["ER admission", e.patient_status.replace("_", " ")]);

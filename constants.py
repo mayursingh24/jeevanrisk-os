@@ -51,6 +51,7 @@ VOLUNTEER_SKILLS = {
 }
 
 OPEN_STATUSES = ("reported", "dispatched", "on_scene", "transporting", "handed_over")
+SOS_WAIT_TIMEOUT_MS = 3 * 60 * 1000  # 3 minutes max wait for initial SOS acceptance
 ASSIGNMENT_TIMEOUT_MS = 2 * 60 * 60 * 1000  # 2 hours
 
 # Fleet lifecycle: AVAILABLE -> ASSIGNED -> EN_ROUTE -> ON_SCENE -> PATIENT_PICKED_UP -> EN_ROUTE_TO_HOSPITAL -> COMPLETED

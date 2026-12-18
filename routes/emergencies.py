@@ -5,7 +5,7 @@ from auth import require_auth
 from constants import CATEGORIES, OPEN_STATUSES, SEVERITIES
 from data import (add_event, can_view, doc, get_emergency, is_responder, log_system, notify, query,
                   release_resources, save, save_emergency)
-from services.dispatch import assign_ambulance, auto_dispatch_emergency, expire_stale_assignment, expire_stale_assignments
+from services.dispatch import assign_ambulance, auto_dispatch_emergency, expire_stale_assignment, expire_stale_assignments, expire_stale_sos
 from services.matching import eta_minutes, haversine_km, rank_hospitals
 from util import ApiError, body, boolean, choice, new_id, now_ms, number, ok, phone, rate_limit, text
 
@@ -72,9 +72,11 @@ def create_emergency():
     if len(open_now) >= 3:
         raise ApiError("You already have 3 open emergencies. Cancel one before reporting another.", 429)
 
+    expire_stale_assignments(query("emergencies", ("reporter_uid", "==", g.uid)))
     eid = new_id("JR")
     while doc("emergencies", eid):
-        eid = new_id("JR")
+        expire_stale_assignments(query("emergencies", ("reporter_uid", "==", g.uid)))
+    eid = new_id("JR")
     ts = now_ms()
     e = {
         "id": eid,
@@ -203,20 +205,41 @@ def list_emergencies():
         expire_stale_assignments(rows)
     elif role == "volunteer":
         rows = query("emergencies", ("notified_uids", "array_contains", uid))
+        expire_stale_assignments(rows)
     elif role == "fleet":
-        expire_stale_assignments(query("emergencies", ("fleet_uid", "==", uid)))
-        rows = {r["id"]: r for r in query("emergencies", ("status", "==", "reported"))
+        cand = {r["id"]: r for r in query("emergencies", ("status", "==", "reported"))
                 + query("emergencies", ("notified_fleet_uids", "array_contains", uid))
-                + query("emergencies", ("fleet_uid", "==", uid))}.values()
+                + query("emergencies", ("fleet_uid", "==", uid))}
+        expire_stale_assignments(list(cand.values()))
+        rows = [
+            r for r in cand.values()
+            if r.get("fleet_uid") == uid
+            or (
+                r.get("status") == "reported"
+                and not r.get("fleet_uid")
+                and uid not in (r.get("declined_fleet_uids") or [])
+                and uid not in (r.get("timed_out_fleet_uids") or [])
+            )
+        ]
     elif role == "hospital":
         hosp_rows = {r["id"]: r for r in query("emergencies", ("notified_hospital_uids", "array_contains", uid))
                      + query("emergencies", ("hospital_uid", "==", uid))}
         for r in query("emergencies"):
             if r.get("status") in ("reported", "dispatched", "on_scene", "transporting") and not r.get("hospital_uid"):
                 hosp_rows[r["id"]] = r
-        rows = hosp_rows.values()
+        expire_stale_assignments(list(hosp_rows.values()))
+        rows = [
+            r for r in hosp_rows.values()
+            if r.get("hospital_uid") == uid
+            or (
+                not r.get("hospital_uid")
+                and r.get("status") in ("reported", "dispatched", "on_scene", "transporting")
+                and uid not in (r.get("declined_hospital_uids") or [])
+            )
+        ]
     else:
         rows = query("emergencies")
+        expire_stale_assignments(rows)
     return ok({"emergencies": sorted(rows, key=lambda r: -r["created_ms"])[:200]})
 
 
@@ -225,6 +248,7 @@ def list_emergencies():
 def get_one(eid):
     e = get_emergency(eid)
     expire_stale_assignment(e)
+    expire_stale_sos(e)
     if not can_view(g.user, e):
         raise ApiError("You do not have access to this emergency", 403)
     return ok({"emergency": e})
@@ -416,6 +440,7 @@ def fleet_respond(eid):
     """Broadcast first-accept-wins for available ambulances: accept claims the call, reject hides it."""
     e = get_emergency(eid)
     expire_stale_assignment(e)
+    expire_stale_sos(e)
     action = choice(body(), "action", ("accept", "reject"))
     if e["status"] not in OPEN_STATUSES:
         raise ApiError("This emergency is closed", 409)
@@ -445,6 +470,8 @@ def fleet_respond(eid):
 def hospital_respond(eid):
     """Broadcast first-accept-wins for hospitals: accept reserves readiness as destination hospital."""
     e = get_emergency(eid)
+    expire_stale_assignment(e)
+    expire_stale_sos(e)
     action = choice(body(), "action", ("accept", "reject"))
     if e["status"] not in OPEN_STATUSES:
         raise ApiError("This emergency is closed", 409)

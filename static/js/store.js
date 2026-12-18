@@ -7,26 +7,62 @@ const sources = {};
 const subs = new Set();
 let stops = [];
 let pollTimer = null;
+let syncDebounce = null;
+let curRole = null;
+let curUid = null;
 
 export const onChange = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 
-function applySource(col, name, docs) {
-  (sources[col] ||= {})[name] = docs;
-  if (name !== "api" && !pollTimer) delete sources[col].api;
+function sanitizeEmergencyDocs(docs) {
+  if (!curRole || !curUid || curRole === "admin" || curRole === "victim" || curRole === "volunteer") return docs;
+  if (curRole === "hospital") {
+    return docs.filter((e) => {
+      if (e.hospital_uid) return e.hospital_uid === curUid;
+      if ((e.declined_hospital_uids || []).includes(curUid)) return false;
+      return ["reported", "dispatched", "on_scene", "transporting"].includes(e.status);
+    });
+  }
+  if (curRole === "fleet") {
+    return docs.filter((e) => {
+      if (e.fleet_uid) return e.fleet_uid === curUid;
+      if ((e.declined_fleet_uids || []).includes(curUid)) return false;
+      return e.status === "reported";
+    });
+  }
+  return docs;
+}
+
+function applySource(col, name, docs, replaceAll = false) {
+  const cleanDocs = col === "emergencies" && name !== "api" ? sanitizeEmergencyDocs(docs) : docs;
+  if (replaceAll) {
+    sources[col] = { [name]: cleanDocs };
+  } else {
+    (sources[col] ||= {})[name] = cleanDocs;
+    if (name !== "api" && !pollTimer) delete sources[col].api;
+  }
   const merged = {};
   Object.values(sources[col]).forEach((list) => list.forEach((d) => (merged[d.id] = d)));
   data[col] = merged;
   subs.forEach((fn) => fn());
 }
 
+function scheduleApiSync() {
+  if (syncDebounce) return;
+  syncDebounce = setTimeout(() => {
+    syncDebounce = null;
+    syncFromApi();
+  }, 250);
+}
+
 async function syncFromApi() {
+  if (!curUid) return;
   try {
     const [er, nr] = await Promise.all([
       api("/emergencies").catch(() => null),
       api("/notifications").catch(() => null),
     ]);
-    if (er?.emergencies) applySource("emergencies", "api", er.emergencies);
-    if (nr?.notifications) applySource("notifications", "api", nr.notifications);
+    if (er?.emergencies) applySource("emergencies", "api", er.emergencies, true);
+    if (nr?.notifications) applySource("notifications", "api", nr.notifications, true);
   } catch { /* ignore transient offline errors */ }
 }
 
@@ -40,8 +76,13 @@ function ensureApiFallback() {
   pollTimer = setInterval(syncFromApi, 3000);
 }
 
+window.addEventListener("jr:sync", () => refreshNow());
+
 function watch(col, name, filters) {
-  stops.push(listen(col, filters, (docs) => applySource(col, name, docs), (err) => {
+  stops.push(listen(col, filters, (docs) => {
+    applySource(col, name, docs);
+    if (col === "emergencies" || col === "notifications") scheduleApiSync();
+  }, (err) => {
     console.error("Listener failed:", col, name, err.message);
     ensureApiFallback();
   }));
@@ -51,6 +92,9 @@ export function stopWatching() {
   stops.forEach((s) => s());
   stops = [];
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (syncDebounce) { clearTimeout(syncDebounce); syncDebounce = null; }
+  curRole = null;
+  curUid = null;
   for (const k of Object.keys(sources)) delete sources[k];
   data.emergencies = {};
   data.hospital_handovers = {};
@@ -60,6 +104,8 @@ export function stopWatching() {
 // Which documents each role may listen to (must match firestore.rules).
 export function startWatching(role, uid) {
   stopWatching();
+  curRole = role;
+  curUid = uid;
   ensureApiFallback();
   watch("notifications", "mine", [["user_uid", "==", uid]]);
   if (role === "victim") watch("emergencies", "mine", [["reporter_uid", "==", uid]]);

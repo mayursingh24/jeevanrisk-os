@@ -338,3 +338,46 @@ def test_hospital_multi_order_driver_photo_timeout_and_delete(env):
     assert "amb" not in claims
     call(c, "get", "/api/me", H("amb"), expect=403)
 
+
+def test_isolation_and_three_min_sos_auto_cancel(env):
+    c, backend, _, _ = env
+    register_all(c)
+    call(c, "post", "/api/auth/register", H("amb2"), {
+        "role": "fleet", "name": "Vikram", "phone": "9876500009",
+        "callsign": "Bravo-2", "vehicle_type": "bls", "plate": "UP32XY9999",
+    }, 201)
+    call(c, "post", "/api/auth/register", H("hosp3"), {
+        "role": "hospital", "name": "Dr Sen", "phone": "9876500010",
+        "hospital_name": "Metro ER", "beds_total": 10, "lat": 26.852, "lng": 80.950,
+    }, 201)
+    call(c, "patch", "/api/fleets/me", H("amb"), {"lat": 26.847, "lng": 80.946, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/fleets/me", H("amb2"), {"lat": 26.85, "lng": 80.95, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp"), {"lat": 26.86, "lng": 80.94, "beds_available": 6}, 200)
+
+    # Create SOS -> both hospitals & both ambulances initially see it
+    sos = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "cardiac", "severity": "critical", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Emergency isolation check",
+    }, 201)
+    eid = sos["emergency"]["id"]
+
+    # First hospital & ambulance claim it -> MUST vanish from the other hospital & ambulance lists + 403 on detail
+    call(c, "post", f"/api/emergencies/{eid}/hospital-respond", H("hosp"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/fleet-respond", H("amb"), {"action": "accept"}, 200)
+    assert eid not in [e["id"] for e in call(c, "get", "/api/emergencies", H("hosp3"), expect=200)["emergencies"]]
+    assert eid not in [e["id"] for e in call(c, "get", "/api/emergencies", H("amb2"), expect=200)["emergencies"]]
+    call(c, "get", f"/api/emergencies/{eid}", H("hosp3"), expect=403)
+    call(c, "get", f"/api/emergencies/{eid}", H("amb2"), expect=403)
+
+    # Second unanswered SOS older than 3 minutes auto-cancels for victim, hospitals, and ambulances
+    s2 = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "medical", "severity": "high", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Stale 3-minute test",
+    }, 201)["emergency"]["id"]
+    backend.db.collection("emergencies").document(s2).set({"created_ms": 1}, merge=True)
+    expired = call(c, "get", f"/api/emergencies/{s2}", H("vic"), expect=200)["emergency"]
+    assert expired["status"] == "cancelled"
+    assert any(e["id"] == s2 and e["status"] == "cancelled" for e in call(c, "get", "/api/emergencies", H("vic"))["emergencies"])
+    assert s2 not in [e["id"] for e in call(c, "get", "/api/emergencies", H("hosp3"))["emergencies"]]
+    assert s2 not in [e["id"] for e in call(c, "get", "/api/emergencies", H("amb2"))["emergencies"]]
+

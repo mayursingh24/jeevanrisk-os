@@ -1,8 +1,8 @@
 """112-grade automated ambulance dispatch, capability matching, and re-routing engine."""
 from flask import g
 
-from constants import ASSIGNMENT_TIMEOUT_MS
-from data import add_event, doc, log_system, notify, query, save, save_emergency
+from constants import ASSIGNMENT_TIMEOUT_MS, SOS_WAIT_TIMEOUT_MS
+from data import add_event, doc, log_system, notify, query, release_resources, save, save_emergency
 from services.matching import eta_minutes, haversine_km, rank_hospitals
 from util import ApiError, new_id, now_ms
 
@@ -122,6 +122,7 @@ def expire_stale_assignment(e, ts=None):
     add_event(e, f"{old_callsign} assignment timed out after 2 hours — returned to dispatch pool", "System")
     e.update(
         status="reported",
+        reopened_ms=now,
         fleet_uid=None,
         fleet_callsign=None,
         fleet_plate=None,
@@ -144,13 +145,42 @@ def expire_stale_assignment(e, ts=None):
     return True
 
 
+def expire_stale_sos(e, ts=None):
+    """Auto-cancel an unanswered SOS emergency once 3 minutes elapse without an ambulance accepting."""
+    if not e or e.get("status") != "reported" or e.get("fleet_uid"):
+        return False
+    now = ts if ts is not None else now_ms()
+    anchor = e.get("reopened_ms") or e.get("created_ms") or 0
+    if not anchor or (now - anchor) < SOS_WAIT_TIMEOUT_MS:
+        return False
+    e.update(
+        status="cancelled",
+        cancelled_ms=now,
+        cancel_reason="Auto-cancelled: no responder accepted within 3 minutes",
+    )
+    release_resources(e)
+    add_event(e, "Auto-cancelled after 3 minutes with no responder acceptance — please try again", "System")
+    save_emergency(e)
+    log_system("sos_auto_cancelled_3m", e["reporter_uid"], "system", e["id"], {})
+    notify(
+        e["reporter_uid"],
+        "sos_expired",
+        "SOS expired after 3 minutes",
+        f"{e['id']} was auto-cancelled because no responder accepted within 3 minutes. Please try sending a new SOS.",
+        e["id"],
+    )
+    return True
+
+
 def expire_stale_assignments(emergencies=None):
-    """Check open assigned emergencies and expire any past the 2-hour timeout."""
+    """Check open emergencies for 3-minute SOS expiry and 2-hour ambulance timeout."""
     ts = now_ms()
     items = emergencies if emergencies is not None else query("emergencies")
     changed = False
     for e in items:
         if expire_stale_assignment(e, ts=ts):
+            changed = True
+        if expire_stale_sos(e, ts=ts):
             changed = True
     return changed
 

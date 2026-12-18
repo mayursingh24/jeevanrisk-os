@@ -62,7 +62,7 @@ function dispatch() {
       h("span", { class: "tag" }, p.plate || "")),
     dutyText);
 
-  const FIVE_MIN_MS = 5 * 60 * 1000;
+  const THREE_MIN_MS = 3 * 60 * 1000;
   const TWO_HR_MS = 2 * 60 * 60 * 1000;
   const b = board({
     pick: (es) => {
@@ -71,11 +71,13 @@ function dispatch() {
         && !(e.dispatched_ms && (Date.now() - e.dispatched_ms >= TWO_HR_MS)));
       if (mine.length) return mine;
       if (app.profile?.status === "OFFLINE") return [];
-      return es.filter((e) => e.status === "reported"
-        && !e.fleet_uid
-        && !(e.declined_fleet_uids || []).includes(app.user.uid)
-        && e.created_ms && (Date.now() - e.created_ms <= FIVE_MIN_MS)
-        && isOpen(e));
+      return es.filter((e) => {
+        if (e.status !== "reported" || e.fleet_uid || !isOpen(e)) return false;
+        if ((e.declined_fleet_uids || []).includes(app.user.uid)) return false;
+        if ((e.timed_out_fleet_uids || []).includes(app.user.uid)) return false;
+        const anchor = e.reopened_ms || e.created_ms || 0;
+        return Boolean(anchor && (Date.now() - anchor <= THREE_MIN_MS));
+      });
     },
     empty: "No open calls. Switch On Duty above to receive nearby SOS alerts.",
     actions: (e) => {

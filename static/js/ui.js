@@ -30,6 +30,7 @@ export async function run(btn, fn, okMsg, errEl) {
   try {
     const r = await fn();
     if (okMsg) toast(okMsg);
+    window.dispatchEvent(new CustomEvent("jr:sync"));
     return r === undefined ? true : r;
   } catch (e) {
     if (errEl) errEl.textContent = e.message;
@@ -258,6 +259,7 @@ export function runActionButton({ label, type = "button", cls = "primary", fn, o
     try {
       const r = await fn(ev);
       if (okMsg) toast(okMsg);
+      if (r !== false) window.dispatchEvent(new CustomEvent("jr:sync"));
       return r === undefined ? true : r;
     } catch (e) {
       if (errEl) errEl.textContent = e.message;

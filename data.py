@@ -82,15 +82,22 @@ def save_emergency(e):
 
 
 def can_view(user, e):
-    uid = user["uid"]
-    return (user["role"] == "admin" or e["reporter_uid"] == uid
-            or uid in e.get("notified_uids", [])
-            or uid in e.get("notified_fleet_uids", [])
-            or uid in e.get("notified_hospital_uids", [])
-            or e.get("fleet_uid") == uid
-            or e.get("hospital_uid") == uid
-            or (user["role"] == "fleet" and e["status"] == "reported")
-            or (user["role"] == "hospital" and e["status"] in ("reported", "dispatched", "on_scene", "transporting") and not e.get("hospital_uid")))
+    uid, role = user["uid"], user["role"]
+    if role == "admin" or e["reporter_uid"] == uid or uid in e.get("notified_uids", []):
+        return True
+    if role == "fleet":
+        if e.get("fleet_uid"):
+            return e["fleet_uid"] == uid
+        if uid in (e.get("declined_fleet_uids") or []):
+            return False
+        return e["status"] == "reported" or uid in e.get("notified_fleet_uids", [])
+    if role == "hospital":
+        if e.get("hospital_uid"):
+            return e["hospital_uid"] == uid
+        if uid in (e.get("declined_hospital_uids") or []):
+            return False
+        return e["status"] in ("reported", "dispatched", "on_scene", "transporting") or uid in e.get("notified_hospital_uids", [])
+    return e.get("fleet_uid") == uid or e.get("hospital_uid") == uid
 
 
 def is_responder(user, e):
