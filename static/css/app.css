@@ -385,6 +385,14 @@ fieldset { border: 0; padding: 0; margin: 0 0 16px; }
   font-weight: 500;
   transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
 }
+.chip.sev-low,
+.chip.sev-moderate,
+.chip.sev-high,
+.chip.sev-critical { background: transparent; border: 0; color: inherit; padding: 0; }
+.chip.sev-low span { color: var(--sev-low); }
+.chip.sev-moderate span { color: var(--sev-moderate); }
+.chip.sev-high span { color: var(--sev-high); }
+.chip.sev-critical span { color: var(--sev-critical); border-color: rgba(220, 38, 38, 0.35); }
 .chip input:checked + span { background: var(--action); color: var(--action-ink); border-color: var(--action); }
 .chip.sev-critical input:checked + span { background: var(--sev-critical); border-color: var(--sev-critical); color: #fff; }
 .checks label { display: flex; gap: 8px; align-items: center; padding: 4px 0; }

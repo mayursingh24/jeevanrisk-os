@@ -63,7 +63,11 @@ function dispatch() {
     dutyText);
 
   const b = board({
-    pick: (es) => es.filter((e) => ((e.status === "reported" && !(e.declined_fleet_uids || []).includes(app.user.uid)) || e.fleet_uid === app.user.uid) && isOpen(e)),
+    pick: (es) => {
+      const mine = es.filter((e) => e.fleet_uid === app.user.uid && isOpen(e));
+      if (mine.length) return mine;
+      return es.filter((e) => e.status === "reported" && !(e.declined_fleet_uids || []).includes(app.user.uid) && isOpen(e));
+    },
     empty: "No open calls. Switch On Duty above to receive nearby SOS alerts.",
     actions: (e) => {
       if (e.status === "reported") {
