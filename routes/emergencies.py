@@ -115,6 +115,17 @@ def create_emergency():
     all_hospitals = query("hospitals")
     hosp_matches, _ = rank_hospitals(e, all_hospitals, ts)
     notified_hosp_ids = [m["uid"] for m in hosp_matches[:MAX_NOTIFIED]]
+    for h in all_hospitals:
+        if len(notified_hosp_ids) >= MAX_NOTIFIED:
+            break
+        if (
+            h["uid"] != g.uid
+            and h["uid"] not in notified_hosp_ids
+            and h.get("accepting", True)
+            and h.get("er_status", "open") != "diverting"
+            and (h.get("beds_available") or 0) > 0
+        ):
+            notified_hosp_ids.append(h["uid"])
     if not notified_hosp_ids:
         notified_hosp_ids = [h["uid"] for h in all_hospitals if h["uid"] != g.uid][:MAX_NOTIFIED]
 
