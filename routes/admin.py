@@ -4,7 +4,6 @@ from flask import Blueprint, Response, current_app, g
 from auth import require_auth
 from constants import OPEN_STATUSES, ROLES
 from data import delete_doc, doc, log_system, notify, query, save
-from firebase_setup import delete_user
 from util import ApiError, body, boolean, choice, now_ms, number, ok
 
 bp = Blueprint("admin", __name__, url_prefix="/api")
@@ -140,7 +139,7 @@ def admin_delete_user(uid):
         if doc(col, uid):
             delete_doc(col, uid)
     delete_doc("users", uid)
-    delete_user(uid)
+    current_app.extensions["backend"]["delete_user"](uid)
     log_system("user_deleted", g.uid, "admin", uid, {"role": u.get("role")})
     return ok({"deleted": True, "uid": uid})
 
