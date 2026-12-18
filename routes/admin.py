@@ -2,9 +2,10 @@
 from flask import Blueprint, Response, current_app, g
 
 from auth import require_auth
-from constants import OPEN_STATUSES
-from data import doc, log_system, notify, query, save
-from util import ApiError, body, boolean, now_ms, number, ok
+from constants import OPEN_STATUSES, ROLES
+from data import delete_doc, doc, log_system, notify, query, save
+from firebase_setup import delete_user
+from util import ApiError, body, boolean, choice, now_ms, number, ok
 
 bp = Blueprint("admin", __name__, url_prefix="/api")
 
@@ -113,6 +114,52 @@ def set_user_active(uid):
     return ok({"uid": uid, "active": active})
 
 
+@bp.post("/admin/users/<uid>/role")
+@require_auth("admin")
+def set_user_role(uid):
+    u = doc("users", uid)
+    if not u:
+        raise ApiError("User not found", 404)
+    if uid == g.uid:
+        raise ApiError("You cannot change your own admin role", 409)
+    role = choice(body(), "role", (*ROLES, "admin"), required=True)
+    save("users", uid, {"role": role, "updated_ms": now_ms()})
+    log_system("user_role_changed", g.uid, "admin", uid, {"role": role})
+    return ok({"uid": uid, "role": role})
+
+
+@bp.delete("/admin/users/<uid>")
+@require_auth("admin")
+def admin_delete_user(uid):
+    u = doc("users", uid)
+    if not u:
+        raise ApiError("User not found", 404)
+    if uid == g.uid:
+        raise ApiError("You cannot delete your own admin account", 409)
+    for col in ("volunteers", "ambulances", "hospitals"):
+        if doc(col, uid):
+            delete_doc(col, uid)
+    delete_doc("users", uid)
+    delete_user(uid)
+    log_system("user_deleted", g.uid, "admin", uid, {"role": u.get("role")})
+    return ok({"deleted": True, "uid": uid})
+
+
+@bp.post("/admin/fleets/<uid>/status")
+@require_auth("admin")
+def admin_set_fleet_status(uid):
+    f = doc("ambulances", uid)
+    if not f:
+        raise ApiError("Ambulance not found", 404)
+    status = choice(body(), "status", ("AVAILABLE", "OFFLINE"), required=True)
+    patch = {"status": status, "updated_ms": now_ms()}
+    if status in ("AVAILABLE", "OFFLINE"):
+        patch["active_assignment"] = None
+    save("ambulances", uid, patch)
+    log_system("fleet_status_override", g.uid, "admin", uid, {"status": status})
+    return ok({"uid": uid, "status": status})
+
+
 @bp.get("/admin/report")
 @require_auth("admin")
 def export_report():
@@ -141,9 +188,10 @@ def list_logs():
 @bp.get("/admin/config")
 @require_auth("admin")
 def get_platform_config():
+    stored = doc("config", "platform") or {}
     return ok({
-        "volunteer_radius_km": current_app.config["VOLUNTEER_RADIUS_KM"],
-        "auto_dispatch": current_app.config.get("AUTO_DISPATCH", True),
+        "volunteer_radius_km": stored.get("volunteer_radius_km", current_app.config["VOLUNTEER_RADIUS_KM"]),
+        "auto_dispatch": stored.get("auto_dispatch", current_app.config.get("AUTO_DISPATCH", True)),
     })
 
 
@@ -151,15 +199,21 @@ def get_platform_config():
 @require_auth("admin")
 def update_platform_config():
     b = body()
+    stored = doc("config", "platform") or {}
+    patch = {"updated_ms": now_ms()}
     if "volunteer_radius_km" in b:
         r = number(b, "volunteer_radius_km", 1, 100, required=True)
         current_app.config["VOLUNTEER_RADIUS_KM"] = r
+        patch["volunteer_radius_km"] = r
         log_system("config_updated", g.uid, "admin", "platform", {"volunteer_radius_km": r})
     if "auto_dispatch" in b:
         ad = boolean(b, "auto_dispatch")
         current_app.config["AUTO_DISPATCH"] = ad
+        patch["auto_dispatch"] = ad
         log_system("config_updated", g.uid, "admin", "platform", {"auto_dispatch": ad})
+    save("config", "platform", patch)
+    merged = {**stored, **patch}
     return ok({
-        "volunteer_radius_km": current_app.config["VOLUNTEER_RADIUS_KM"],
-        "auto_dispatch": current_app.config.get("AUTO_DISPATCH", True),
+        "volunteer_radius_km": merged.get("volunteer_radius_km", current_app.config["VOLUNTEER_RADIUS_KM"]),
+        "auto_dispatch": merged.get("auto_dispatch", current_app.config.get("AUTO_DISPATCH", True)),
     })

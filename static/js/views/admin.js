@@ -11,7 +11,15 @@ export const adminViews = [
   { key: "emergencies", title: "Emergencies", render: emergencies },
   { key: "users", title: "Users", render: usersView },
   { key: "volunteers", title: "Volunteers", render: () => directory("/volunteers", "volunteers", volCols, "volunteer") },
-  { key: "fleets", title: "Ambulances", render: () => directory("/fleets", "fleets", fleetCols) },
+  { key: "fleets", title: "Ambulances", render: () => directory("/fleets", "fleets", fleetCols, null, (f, load) => act(
+    f.status === "OFFLINE" ? "Set Available" : "Set Offline",
+    "sm",
+    async () => {
+      await api(`/admin/fleets/${f.uid}/status`, { method: "POST", body: { status: f.status === "OFFLINE" ? "AVAILABLE" : "OFFLINE" } });
+      await load();
+    },
+    "Fleet status updated"
+  )) },
   { key: "hospitals", title: "Hospitals", render: () => directory("/hospitals", "hospitals", hospCols, "hospital") },
   { key: "logs", title: "Logs & Config", render: logsAndConfigView },
 ];
@@ -169,45 +177,85 @@ const hospCols = [
 
 function usersView() {
   const body = h("div", { class: "tablewrap" });
+  const search = h("input", { type: "search", placeholder: "Search name, email, phone...", style: "max-width:260px" });
+  const roleFilter = h("select", { style: "max-width:160px" },
+    [["", "All roles"], ["victim", "Victim"], ["fleet", "Ambulance"], ["hospital", "Hospital"], ["admin", "Admin"]].map(([v, l]) => h("option", { value: v }, l)));
   const refresh = h("button", { type: "button", class: "btn sm", onclick: () => load() }, "Refresh");
+  let allRows = [];
+
+  function draw() {
+    const q = search.value.trim().toLowerCase();
+    const rf = roleFilter.value;
+    const rows = allRows.filter((r) => {
+      if (rf && r.role !== rf) return false;
+      if (!q) return true;
+      return [r.name, r.email, r.phone, r.role].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+    body.replaceChildren(rows.length ? h("table", {},
+      h("thead", {}, h("tr", {}, ["Name", "Email", "Role", "Phone", "Verified", "Account", "Actions"].map((c) => h("th", {}, c)))),
+      h("tbody", {}, rows.map((r) => {
+        const isActive = r.active !== false;
+        const isSelf = r.uid === app.user.uid;
+        const roleSel = h("select", {
+          disabled: isSelf,
+          onchange: async () => {
+            await run(roleSel, async () => {
+              await api(`/admin/users/${r.uid}/role`, { method: "POST", body: { role: roleSel.value } });
+              await load();
+            }, "Role updated");
+          },
+        }, ["victim", "fleet", "hospital", "admin"].map((rl) => h("option", { value: rl, selected: r.role === rl }, rl)));
+        return h("tr", {},
+          h("td", {}, r.name),
+          h("td", {}, r.email || "Demo"),
+          h("td", {}, roleSel),
+          h("td", {}, r.phone),
+          h("td", {}, r.verified ? "Yes" : "No"),
+          h("td", {}, isActive ? "Active" : "Disabled"),
+          h("td", { class: "row" },
+            act(r.verified ? "Unverify" : "Verify", r.verified ? "sm" : "primary sm", async () => {
+              await api(`/admin/verify/user/${r.uid}`, { method: "POST", body: { verified: !r.verified } });
+              await load();
+            }, "Updated"),
+            !isSelf ? act(isActive ? "Disable" : "Enable", "sm", async () => {
+              await api(`/admin/users/${r.uid}/active`, { method: "POST", body: { active: !isActive } });
+              await load();
+            }, "Account updated") : null,
+            !isSelf ? act("Delete", "danger sm", async () => {
+              const ok = await confirmDialog({
+                title: "Delete User",
+                message: `Permanently delete ${r.name || r.email || "this user"}?`,
+                confirmLabel: "Delete User",
+                danger: true,
+              });
+              if (!ok) return;
+              await api(`/admin/users/${r.uid}`, { method: "DELETE" });
+              await load();
+            }, "User deleted") : null));
+      })))
+      : h("p", { class: "empty" }, "No matching users."));
+  }
+
+  search.addEventListener("input", draw);
+  roleFilter.addEventListener("change", draw);
+
   async function load() {
     await run(refresh, async () => {
-      const rows = (await api("/admin/users")).users;
-      body.replaceChildren(rows.length ? h("table", {},
-        h("thead", {}, h("tr", {}, ["Name", "Email", "Role", "Phone", "Verified", "Account", "Actions"].map((c) => h("th", {}, c)))),
-        h("tbody", {}, rows.map((r) => {
-          const isActive = r.active !== false;
-          return h("tr", {},
-            h("td", {}, r.name),
-            h("td", {}, r.email || "Demo"),
-            h("td", {}, r.role),
-            h("td", {}, r.phone),
-            h("td", {}, r.verified ? "Yes" : "No"),
-            h("td", {}, isActive ? "Active" : "Disabled"),
-            h("td", { class: "row" },
-              act(r.verified ? "Unverify" : "Verify", r.verified ? "sm" : "primary sm", async () => {
-                await api(`/admin/verify/user/${r.uid}`, { method: "POST", body: { verified: !r.verified } });
-                await load();
-              }, "Updated"),
-              r.uid !== app.user.uid ? act(isActive ? "Disable" : "Enable", "sm", async () => {
-                await api(`/admin/users/${r.uid}/active`, { method: "POST", body: { active: !isActive } });
-                await load();
-              }, "Account updated") : null));
-        })))
-        : h("p", { class: "empty" }, "Nobody has registered yet."));
+      allRows = (await api("/admin/users")).users;
+      draw();
     });
   }
   load();
-  return { el: h("div", { class: "panel" }, h("div", { class: "row", style: "margin-bottom:.75rem" }, refresh), body) };
+  return { el: h("div", { class: "panel" }, h("div", { class: "row", style: "margin-bottom:.75rem;flex-wrap:wrap" }, refresh, search, roleFilter), body) };
 }
 
-function directory(path, key, cols, verifyType = null) {
+function directory(path, key, cols, verifyType = null, customAction = null) {
   const body = h("div", { class: "tablewrap" });
   const refresh = h("button", { type: "button", class: "btn sm", onclick: () => load() }, "Refresh");
   async function load() {
     await run(refresh, async () => {
       const rows = (await api(path))[key];
-      const makeAction = verifyType ? verifyAction(verifyType, load) : null;
+      const makeAction = verifyType ? verifyAction(verifyType, load) : (customAction ? (r) => customAction(r, load) : null);
       body.replaceChildren(rows.length ? h("table", {},
         h("thead", {}, h("tr", {}, [...cols.map(([c]) => h("th", {}, c)), makeAction ? h("th", {}, "Action") : null])),
         h("tbody", {}, rows.map((r) => h("tr", {}, [...cols.map(([, fn]) => h("td", {}, String(fn(r) ?? ""))), makeAction ? h("td", {}, makeAction(r)) : null]))))
