@@ -123,12 +123,19 @@ export function lifecycle(e) {
     ? "Order timed out (2h) — refreshing"
     : `Auto-timeout in ${Math.floor(leftMin / 60)}h ${leftMin % 60}m`);
   const sec = h("section", { class: "sub" },
-    h("div", { class: "row", style: "justify-content:space-between" },
-      h("h3", {}, "Ambulance status"),
+    h("div", { class: "row", style: "justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px" },
+      h("h3", { style: "margin:0" }, "Ambulance status"),
       timeoutText ? h("span", { class: "tag " + (leftMin <= 15 ? "warn" : "") }, timeoutText) : null),
-    h("div", { class: "row" }, Object.entries(ASSIGN).map(([k, l]) => h("span", { class: "tag " + (k === cur ? "good" : "") }, l))));
+    h("div", { class: "row", style: "flex-wrap:wrap;gap:6px" }, Object.entries(ASSIGN).map(([k, l]) => h("span", { class: "tag " + (k === cur ? "good" : "") }, l))));
   const btns = [];
-  if (NEXT_LABEL[cur]) btns.push(act(NEXT_LABEL[cur], "primary", () => api(url, { method: "POST", body: {} })));
+  if (cur === "PATIENT_PICKED_UP" && e.handover_status !== "accepted") {
+    const nextHint = !e.last_assessment_id
+      ? "Next: Save Quick Assessment below"
+      : (!e.handover_id ? `Next: Send Handover to ${e.hospital_name || "hospital"} below` : `Waiting for ${e.hospital_name || "hospital"} to accept handover`);
+    sec.append(h("p", { class: "small muted", style: "margin:10px 0 0" }, nextHint));
+  } else if (NEXT_LABEL[cur]) {
+    btns.push(act(NEXT_LABEL[cur], "primary", () => api(url, { method: "POST", body: {} })));
+  }
   if (["ASSIGNED", "EN_ROUTE", "ON_SCENE", "PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL"].includes(cur)) {
     btns.push(h("button", {
       type: "button",
