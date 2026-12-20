@@ -915,6 +915,40 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
   margin-top: 20px; flex-wrap: wrap;
 }
 
+/* Discharge Receipt */
+.receipt-card {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  margin-top: 12px;
+}
+.receipt-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.receipt-summary {
+  display: flex; flex-direction: column; gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 8px;
+}
+.receipt-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  font-size: 13px; color: var(--ink);
+}
+.receipt-sub { border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 2px; }
+.receipt-total {
+  border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px;
+  font-size: 15px; font-weight: 700;
+}
+@media print {
+  .side, .topbar, .no-print, .list, .map, #toasts { display: none !important; }
+  .shell, .content, .board, .detail { display: block !important; width: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
+  .receipt-card { border: 1px solid #111; background: #fff; color: #111; }
+}
+
 /* Card-Splitting Accordion */
 .split-acc { display: flex; flex-direction: column; }
 .split-item {

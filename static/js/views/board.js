@@ -111,6 +111,7 @@ export function board({ pick, empty, actions }) {
       shown.ho === cur.handover_id &&
       shown.assess === cur.last_assessment_id &&
       shown.pstat === cur.patient_status &&
+      shown.receipt === cur.receipt?.issued_ms &&
       shown.cancels === (cur.fleet_cancellations?.length || 0) &&
       shown.mapCard;
 
@@ -138,6 +139,7 @@ export function board({ pick, empty, actions }) {
       ho: cur.handover_id,
       assess: cur.last_assessment_id,
       pstat: cur.patient_status,
+      receipt: cur.receipt?.issued_ms,
       cancels: cur.fleet_cancellations?.length || 0,
       mapCard,
       trackerSlot,
@@ -165,12 +167,37 @@ function timelineSection(e) {
     }));
 }
 
+function receiptCard(e) {
+  const r = e.receipt;
+  if (!r) return null;
+  const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return h("section", { class: "sub receipt-card" },
+    h("div", { class: "receipt-head" },
+      h("div", {},
+        h("h3", { style: "margin:0" }, "Discharge Receipt"),
+        h("span", { class: "small muted num" }, `${r.receipt_no} · ${clock(r.issued_ms)}`)),
+      h("div", { class: "row" },
+        h("span", { class: "tag " + (r.payment_status === "Paid" || r.payment_status === "Waived" ? "good" : "warn") }, r.payment_status || "Paid"),
+        h("button", { type: "button", class: "btn sm no-print", onclick: () => window.print() }, "Print / PDF"))),
+    h("p", { class: "small muted", style: "margin:6px 0 10px" },
+      [r.hospital_name || e.hospital_name, r.patient_name ? `Patient: ${r.patient_name}` : null, `Ref: ${e.id}`].filter(Boolean).join(" · ")),
+    h("div", { class: "receipt-summary" },
+      ...(r.items || []).map((it) => h("div", { class: "receipt-row" }, h("span", {}, it.label), h("span", { class: "num" }, money(it.amount)))),
+      h("div", { class: "receipt-row receipt-sub" }, h("span", {}, "Subtotal"), h("strong", { class: "num" }, money(r.subtotal))),
+      r.discount > 0 ? h("div", { class: "receipt-row" }, h("span", {}, "Discount"), h("span", { class: "num" }, "−" + money(r.discount))) : null,
+      r.subsidy > 0 ? h("div", { class: "receipt-row" }, h("span", {}, `Subsidy${r.subsidy_scheme ? ` (${r.subsidy_scheme})` : ""}`), h("span", { class: "num" }, "−" + money(r.subsidy))) : null,
+      h("div", { class: "receipt-row receipt-total" }, h("span", {}, "Net Payable"), h("strong", { class: "num" }, money(r.net_payable)))),
+    h("p", { class: "small muted", style: "margin:8px 0 0" },
+      `Payment method: ${r.payment_method || "UPI"}` + (r.notes ? ` · ${r.notes}` : "")));
+}
+
 function detail(e, actions, slots) {
   return h("article", {},
     h("header", {}, h("h2", {}, catLabel(e)), sevBadge(e.severity)),
     h("p", { class: "muted small num" }, `${e.id}, reported ${ago(e.created_ms)}`),
     slots.trackerSlot,
     slots.factsSlot,
+    receiptCard(e),
     slots.mapCard,
     ...actions,
     slots.timelineSlot);

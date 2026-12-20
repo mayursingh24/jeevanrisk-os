@@ -394,6 +394,56 @@ def test_ambulance_cancel_reason_saved_in_all_histories(env):
     }, 201)
 
 
+def test_discharge_receipt_charges_discount_and_subsidy(env):
+    c, backend, _, _ = env
+    register_all(c)
+    call(c, "patch", "/api/fleets/me", H("amb"), {"lat": 26.847, "lng": 80.946, "status": "AVAILABLE"}, 200)
+    call(c, "patch", "/api/hospitals/me", H("hosp"), {"lat": 26.86, "lng": 80.94, "beds_available": 5}, 200)
+
+    eid = call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "cardiac", "severity": "critical", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Chest pain",
+    }, 201)["emergency"]["id"]
+    call(c, "post", f"/api/emergencies/{eid}/hospital-respond", H("hosp"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/fleet-respond", H("amb"), {"action": "accept"}, 200)
+    call(c, "post", f"/api/emergencies/{eid}/assessment", H("amb"), {
+        "condition": "serious", "complaint": "Chest pain", "patient_name": "Asha",
+    }, 201)
+    ho = call(c, "post", f"/api/emergencies/{eid}/handover", H("amb"), expect=201)["handover_id"]
+    call(c, "post", f"/api/handovers/{ho}/respond", H("hosp"), {"action": "accept"}, 200)
+
+    res = call(c, "post", f"/api/handovers/{ho}/status", H("hosp"), {
+        "patient_status": "DISCHARGED",
+        "receipt": {
+            "ambulance_charge": 1500,
+            "er_charge": 1000,
+            "bed_icu_charge": 4000,
+            "medicines_charge": 1200,
+            "diagnostics_charge": 800,
+            "other_charge": 500,
+            "discount": 1000,
+            "subsidy": 2500,
+            "subsidy_scheme": "Ayushman Bharat / PM-JAY",
+            "payment_method": "UPI",
+            "payment_status": "Paid",
+            "notes": "Settled at ER counter",
+        },
+    }, 200)
+    rec = res["receipt"]
+    assert rec["receipt_no"].startswith("RCP-")
+    assert rec["subtotal"] == 9000.0
+    assert rec["discount"] == 1000.0
+    assert rec["subsidy"] == 2500.0
+    assert rec["net_payable"] == 5500.0
+    assert rec["subsidy_scheme"] == "Ayushman Bharat / PM-JAY"
+
+    pat_e = call(c, "get", f"/api/emergencies/{eid}", H("vic"), expect=200)["emergency"]
+    assert pat_e["status"] == "completed"
+    assert pat_e["receipt"]["net_payable"] == 5500.0
+    assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
+    assert "receipt" in {n["type"] for n in call(c, "get", "/api/notifications", H("vic"))["notifications"]}
+
+
 def test_isolation_and_three_min_sos_auto_cancel(env):
     c, backend, _, _ = env
     register_all(c)

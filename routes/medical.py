@@ -240,6 +240,88 @@ def respond_handover(hid):
     return ok({"status": status})
 
 
+RECEIPT_FIELDS = (
+    ("ambulance_charge", "Ambulance / Transport"),
+    ("er_charge", "ER / Consultation"),
+    ("bed_icu_charge", "Bed / ICU Charges"),
+    ("medicines_charge", "Medicines & Consumables"),
+    ("diagnostics_charge", "Lab / Diagnostics"),
+    ("other_charge", "Other Charges"),
+)
+
+
+def _build_and_save_receipt(e, h, raw, actor_name, ts):
+    """Validate billing numbers, compute subtotal/net payable server-side, and save receipt onto handover + emergency."""
+    raw = raw if isinstance(raw, dict) else {}
+    items = []
+    subtotal = 0.0
+    for key, label in RECEIPT_FIELDS:
+        val = number(raw, key, 0, 10_000_000, required=False)
+        amt = round(float(val), 2) if val is not None else 0.0
+        if amt > 0:
+            items.append({"key": key, "label": label, "amount": amt})
+            subtotal += amt
+    subtotal = round(subtotal, 2)
+    discount = round(float(number(raw, "discount", 0, 10_000_000, required=False) or 0.0), 2)
+    subsidy = round(float(number(raw, "subsidy", 0, 10_000_000, required=False) or 0.0), 2)
+    subsidy_scheme = text(raw, "subsidy_scheme", 120)
+    payment_method = choice(
+        raw,
+        "payment_method",
+        ("UPI", "Cash", "Card", "Insurance", "Govt Scheme", "Free / Waived"),
+        required=False,
+        default="UPI",
+    )
+    payment_status = choice(
+        raw,
+        "payment_status",
+        ("Paid", "Pending", "Waived"),
+        required=False,
+        default="Paid",
+    )
+    notes = text(raw, "notes", 400)
+    net_payable = round(max(0.0, subtotal - discount - subsidy), 2)
+
+    existing = e.get("receipt") or h.get("receipt") or {}
+    receipt_no = existing.get("receipt_no") or new_id("RCP")
+    rec = {
+        "receipt_no": receipt_no,
+        "emergency_id": e["id"],
+        "handover_id": h["id"],
+        "hospital_uid": h["hospital_uid"],
+        "hospital_name": e.get("hospital_name") or "",
+        "patient_name": (h.get("summary", {}).get("patient", {}) or {}).get("name") or e.get("reporter_name") or "",
+        "currency": "INR",
+        "items": items,
+        "subtotal": subtotal,
+        "discount": discount,
+        "subsidy": subsidy,
+        "subsidy_scheme": subsidy_scheme,
+        "net_payable": net_payable,
+        "payment_method": payment_method,
+        "payment_status": payment_status,
+        "notes": notes,
+        "issued_by": actor_name,
+        "issued_ms": ts,
+    }
+    save("receipts", receipt_no, rec)
+    save("hospital_handovers", h["id"], {"receipt": rec, "updated_ms": ts})
+    e["receipt"] = rec
+    add_event(
+        e,
+        f"Discharge receipt {receipt_no} issued (Charges ₹{subtotal:,.0f}, Discount ₹{discount:,.0f}, Subsidy ₹{subsidy:,.0f}, Net ₹{net_payable:,.0f})",
+        actor_name,
+    )
+    notify(
+        e["reporter_uid"],
+        "receipt",
+        "Discharge receipt ready",
+        f"{e.get('hospital_name') or 'Hospital'} issued receipt {receipt_no}: Net payable ₹{net_payable:,.0f} ({payment_status}).",
+        e["id"],
+    )
+    return rec
+
+
 @bp.post("/handovers/<hid>/status")
 @require_auth("hospital")
 def update_handover_status(hid):
@@ -255,6 +337,7 @@ def update_handover_status(hid):
     save("hospital_handovers", hid, {"patient_status": patient_status, "patient_status_note": note, "updated_ms": ts})
     e = get_emergency(h["emergency_id"])
     e["patient_status"] = patient_status
+    receipt = None
     if patient_status == "DISCHARGED":
         e.update(status="completed", assignment_status="COMPLETED", completed_ms=ts)
         if e.get("assignment_id"):
@@ -263,13 +346,32 @@ def update_handover_status(hid):
             save("ambulances", e["fleet_uid"], {"status": "AVAILABLE", "active_assignment": None})
         from data import release_resources
         release_resources(e)
+        if isinstance(b.get("receipt"), dict):
+            receipt = _build_and_save_receipt(e, h, b["receipt"], g.user["name"], ts)
     add_event(e, f"Hospital status: {patient_status.replace('_', ' ')}" + (f" ({note})" if note else ""), g.user["name"])
     save_emergency(e)
     notify(e["reporter_uid"], "hospital_status", "Hospital status update", f"{e['id']}: {patient_status.replace('_', ' ')}", e["id"])
     if e.get("fleet_uid"):
         notify(e["fleet_uid"], "hospital_status", "Hospital status update", f"{e['id']}: {patient_status.replace('_', ' ')}", e["id"])
     log_system("handover_patient_status", g.uid, "hospital", e["id"], {"patient_status": patient_status})
-    return ok({"patient_status": patient_status})
+    return ok({"patient_status": patient_status, "receipt": receipt})
+
+
+@bp.post("/handovers/<hid>/receipt")
+@require_auth("hospital")
+def save_handover_receipt(hid):
+    """Hospital creates or updates the discharge billing receipt for an accepted handover."""
+    h, b = _handover_for(hid), body()
+    if h["hospital_uid"] != g.uid:
+        raise ApiError("This handover was not sent to your hospital", 403)
+    if h["status"] != "accepted":
+        raise ApiError("Accept the handover before issuing a receipt", 409)
+    e = get_emergency(h["emergency_id"])
+    ts = now_ms()
+    receipt = _build_and_save_receipt(e, h, b, g.user["name"], ts)
+    save_emergency(e)
+    log_system("receipt_issued", g.uid, "hospital", e["id"], {"receipt_no": receipt["receipt_no"], "net_payable": receipt["net_payable"]})
+    return ok({"receipt": receipt})
 
 
 @bp.post("/handovers/<hid>/ai-draft")
