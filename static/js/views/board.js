@@ -56,12 +56,17 @@ export function board({ pick, empty, actions }) {
       });
     }
     if (e.hospital_lat != null && e.hospital_lng != null) {
-      points.push({
-        role: "hospital",
-        lat: e.hospital_lat,
-        lng: e.hospital_lng,
-        label: `Hospital: ${e.hospital_name || "Destination"}`,
-      });
+      const hideHospBeforePickup = app.user?.role === "fleet"
+        && !["PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL", "COMPLETED"].includes(e.assignment_status)
+        && !["transporting", "handed_over", "completed"].includes(e.status);
+      if (!hideHospBeforePickup) {
+        points.push({
+          role: "hospital",
+          lat: e.hospital_lat,
+          lng: e.hospital_lng,
+          label: `Hospital: ${e.hospital_name || "Destination"}`,
+        });
+      }
     }
     return points;
   }

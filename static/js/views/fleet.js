@@ -102,7 +102,16 @@ function dispatch() {
             act("Reject", "", () => api(`/emergencies/${e.id}/fleet-respond`, { method: "POST", body: { action: "reject" } }), "Call rejected")))];
       }
       if (e.fleet_uid !== app.user.uid || !isOpen(e)) return [];
-      return [lifecycle(e), destinationPanel(e), keepPanel("assess:" + e.id, () => assessmentPanel(e)), handoverPanel(e)];
+      const showAssessHandover = ["EN_ROUTE_TO_HOSPITAL", "COMPLETED"].includes(e.assignment_status)
+        || e.handover_status === "sent"
+        || e.handover_status === "accepted"
+        || e.status === "handed_over";
+      return [
+        lifecycle(e),
+        showAssessHandover ? keepPanel("assess:" + e.id, () => assessmentPanel(e)) : null,
+        showAssessHandover ? handoverPanel(e) : null,
+        destinationPanel(e),
+      ];
     },
   });
   return { el: h("div", {}, dutyBar, b.el), update: b.update, destroy: offGps };
@@ -196,13 +205,13 @@ export function lifecycle(e) {
           });
           closeDlg = dlg.close;
         },
-      }, "Arrived at Hospital & Drop Patient"));
+      }, "Complete Patient Drop-Off"));
     return sec;
   }
-  if (cur === "PATIENT_PICKED_UP" && e.handover_status !== "accepted") {
+  if (cur === "EN_ROUTE_TO_HOSPITAL" && e.handover_status !== "accepted") {
     const nextHint = !e.last_assessment_id
-      ? "Next: Save Quick Assessment below"
-      : (!e.handover_id ? `Next: Send Handover to ${e.hospital_name || "hospital"} below` : `Waiting for ${e.hospital_name || "hospital"} to accept handover`);
+      ? "Next: Save Quick Assessment below, then send handover to the hospital."
+      : (!e.handover_id ? `Next: Send Handover to ${e.hospital_name || "hospital"} below.` : `Waiting for ${e.hospital_name || "hospital"} to accept handover.`);
     sec.append(h("p", { class: "small muted", style: "margin:10px 0 0" }, nextHint));
   } else if (NEXT_LABEL[cur]) {
     btns.push(act(NEXT_LABEL[cur], "primary", () => api(url, { method: "POST", body: {} })));

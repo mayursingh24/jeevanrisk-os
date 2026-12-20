@@ -385,10 +385,10 @@ def _advance(e, b):
         e["no_transport_reason"] = reason
     if nxt == "PATIENT_PICKED_UP" and not e.get("hospital_uid"):
         raise ApiError("Choose a destination hospital before marking the patient picked up", 409)
-    if nxt == "EN_ROUTE_TO_HOSPITAL" and "no_transport_reason" not in e:
+    if nxt == "COMPLETED" and "no_transport_reason" not in e:
         ho = doc("hospital_handovers", e["handover_id"]) if e.get("handover_id") else None
         if not ho or ho["status"] != "accepted":
-            raise ApiError("The hospital has not accepted the handover yet. If no patient was transported, record a reason.", 409)
+            raise ApiError("The hospital must accept the handover before completing the trip.", 409)
 
     ts = now_ms()
     a = doc("fleet_assignments", e["assignment_id"])

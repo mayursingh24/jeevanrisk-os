@@ -124,7 +124,8 @@ def test_full_workflow(env):
 
     # STEP 6: Handover & Completion
     ho = call(c, "post", f"/api/emergencies/{eid}/handover", H("amb"), expect=201)["handover_id"]
-    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=409)      # needs hospital acceptance
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> EN_ROUTE_TO_HOSPITAL (allowed before handover accept)
+    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=409)      # -> COMPLETED needs hospital acceptance
     call(c, "post", f"/api/handovers/{ho}/respond", H("hosp2"), {"action": "accept"}, 403)
     call(c, "post", f"/api/handovers/{ho}/ai-draft", H("amb"), expect=503)        # AI not configured
     call(c, "post", f"/api/handovers/{ho}/respond", H("hosp"), {"action": "accept"}, 200)
@@ -132,7 +133,6 @@ def test_full_workflow(env):
     ps = call(c, "post", f"/api/handovers/{ho}/status", H("hosp"), {"patient_status": "ADMITTED"}, 200)
     assert ps["patient_status"] == "ADMITTED"
     assert call(c, "get", f"/api/emergencies/{eid}", H("vic"))["emergency"]["status"] == "handed_over"
-    call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> EN_ROUTE_TO_HOSPITAL
     call(c, "post", f"/api/emergencies/{eid}/advance", H("amb"), expect=200)      # -> COMPLETED
     done = call(c, "get", f"/api/emergencies/{eid}", H("vic"))["emergency"]
     assert done["status"] == "completed" and done["assignment_status"] == "COMPLETED"
