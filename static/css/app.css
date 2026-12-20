@@ -752,6 +752,9 @@ fieldset { border: 0; padding: 0; margin: 0 0 16px; }
 .tracker li.done::before { background: var(--ink); }
 .tracker li.done .dot { background: var(--ink); border-color: var(--ink); }
 .tracker li.now { color: var(--ink); font-weight: 500; }
+.tracker li.now::before { background: linear-gradient(to right, var(--ink) 50%, var(--line) 50%); }
+.tracker li.now:first-child::before { background: var(--line); }
+.tracker li.now:last-child::before { background: var(--ink); }
 .tracker li.now .dot { border-color: var(--ink); background: var(--vital); }
 
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0 0 16px; }
