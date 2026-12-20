@@ -790,8 +790,16 @@ dl.facts dd {
 .sub { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 22px; }
 details.sub > summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
 .detail.panel { padding: 24px; }
+.status-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.status-btn-grid .btn { width: 100%; justify-content: center; }
 @media (max-width: 640px) {
   .detail.panel { padding: 16px; }
+  .status-btn-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
   dl.facts { grid-template-columns: 1fr; gap: 8px; margin: 14px 0 18px; }
   .fact-card { padding: 10px 12px; }
   .sub { padding-top: 16px; margin-top: 18px; }

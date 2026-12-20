@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { locationPicker } from "../geo.js";
 import { app } from "../state.js";
-import { data } from "../store.js";
+import { data, refreshNow } from "../store.js";
 import { act, ago, chips, field, forget, h, keep, openDialog, run, runActionButton, switchControl, toast } from "../ui.js";
 import { board, handoverSummary, isOpen } from "./board.js";
 
@@ -108,27 +108,38 @@ function incoming() {
         responded_ms: e.handed_over_ms || null,
       }) : null;
       if (!ho) return [prepBrief, h("p", { class: "muted" }, "You are the confirmed destination hospital. The crew's full handover summary appears here once sent.")];
-      const parts = [prepBrief, h("section", { class: "sub" }, h("h3", {}, "Patient handover"), ho.summary ? handoverSummary(ho) : h("p", { class: "muted small" }, "Loading handover summary..."))];
-      if (ho.status === "sent") parts.push(h("section", { class: "sub" }, keep("ho:" + ho.id, () => respond(ho))));
-      else {
-        parts.push(h("section", { class: "sub" },
-          h("p", {}, h("span", { class: "tag good" }, "Accepted " + ago(ho.responded_ms)), " ",
-            ho.patient_status ? h("span", { class: "tag" }, ho.patient_status.replace("_", " ")) : null),
-          h("div", { class: "row" },
-            [
-              ["ARRIVED_AT_ER", "Arrived at ER"],
-              ["ADMITTED", "Admitted"],
-              ["IN_TREATMENT", "In Treatment"],
-              ["STABILIZED", "Stabilized"],
-              ["DISCHARGED", "Discharged"],
-            ].map(([code, label]) => code === "DISCHARGED"
-              ? h("button", {
-                type: "button",
-                class: "btn " + (ho.patient_status === code ? "primary sm" : "sm"),
-                onclick: () => openReceiptDialog(ho, e),
-              }, "Discharge & Receipt")
-              : act(label, ho.patient_status === code ? "primary sm" : "sm",
-                () => api(`/handovers/${ho.id}/status`, { method: "POST", body: { patient_status: code } }), "Status updated to " + label)))));
+      const parts = [prepBrief];
+      if (ho.status === "sent") {
+        parts.push(
+          h("section", { class: "sub" }, h("h3", {}, "Patient handover"), ho.summary ? handoverSummary(ho) : h("p", { class: "muted small" }, "Loading handover summary...")),
+          h("section", { class: "sub" }, keep("ho:" + ho.id, () => respond(ho))),
+        );
+      } else {
+        parts.push(
+          h("section", { class: "sub" },
+            h("div", { class: "row", style: "justify-content:space-between;margin-bottom:8px;flex-wrap:wrap" },
+              h("h3", { style: "margin:0" }, "ER patient status"),
+              h("div", { class: "row" },
+                h("span", { class: "tag good" }, "Accepted " + ago(ho.responded_ms)),
+                ho.patient_status ? h("span", { class: "tag" }, ho.patient_status.replace("_", " ")) : null)),
+            h("div", { class: "status-btn-grid" },
+              [
+                ["ARRIVED_AT_ER", "Arrived at ER"],
+                ["ADMITTED", "Admitted"],
+                ["IN_TREATMENT", "In Treatment"],
+                ["STABILIZED", "Stabilized"],
+              ].map(([code, label]) => act(label, ho.patient_status === code ? "primary sm" : "sm",
+                () => api(`/handovers/${ho.id}/status`, { method: "POST", body: { patient_status: code } }), "Status updated to " + label))),
+            h("button", {
+              type: "button",
+              class: "btn primary",
+              style: "width:100%;margin-top:6px",
+              onclick: () => openReceiptDialog(ho, e),
+            }, "Discharge, Generate Receipt & Complete Order")),
+          ho.summary ? h("details", { class: "sub" },
+            h("summary", {}, "View patient handover details"),
+            h("div", { style: "margin-top:12px" }, handoverSummary(ho))) : null,
+        );
       }
       return parts;
     },
@@ -208,6 +219,7 @@ function openReceiptDialog(ho, e) {
         notes: f.notes.value.trim(),
       };
       const r = await api(`/handovers/${ho.id}/status`, { method: "POST", body: { patient_status: "DISCHARGED", receipt } });
+      await refreshNow();
       closeDlg();
       return r;
     },
