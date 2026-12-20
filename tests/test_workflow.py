@@ -384,6 +384,15 @@ def test_ambulance_cancel_reason_saved_in_all_histories(env):
     assert "fleet_cancelled" in {n["type"] for n in call(c, "get", "/api/notifications", H("vic"))["notifications"]}
     assert "fleet_cancelled" in {n["type"] for n in call(c, "get", "/api/notifications", H("hosp"))["notifications"]}
 
+    # Orphan documents without 'uid' must not crash SOS broadcast
+    backend.db.collection("ambulances").document("orphan-amb").set({"status": "AVAILABLE"})
+    backend.db.collection("hospitals").document("orphan-hosp").set({"accepting": True, "beds_available": 5})
+    backend.db.collection("volunteers").document("orphan-vol").set({"available": True})
+    call(c, "post", "/api/emergencies", H("vic"), {
+        "category": "medical", "severity": "high", "lat": LUCKNOW[0], "lng": LUCKNOW[1],
+        "contact_phone": "9876543210", "description": "Orphan guard test",
+    }, 201)
+
 
 def test_isolation_and_three_min_sos_auto_cancel(env):
     c, backend, _, _ = env

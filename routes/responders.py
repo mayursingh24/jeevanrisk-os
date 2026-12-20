@@ -260,7 +260,7 @@ def list_volunteers():
 def assign(eid):
     """Admin picks a vehicle; a fleet operator can claim a call for their own vehicle."""
     e = get_emergency(eid)
-    uid = g.uid if g.user["role"] == "fleet" else choice(body(), "fleet_uid", [f["uid"] for f in query("ambulances")])
+    uid = g.uid if g.user["role"] == "fleet" else choice(body(), "fleet_uid", [f["uid"] for f in query("ambulances") if f.get("uid")])
     assign_ambulance(e, doc("ambulances", uid), g.user["name"], auto=False)
     return ok({"emergency": e})
 
@@ -275,7 +275,7 @@ def destination(eid):
         raise ApiError("Assign an ambulance first", 409)
     if e.get("handover_status") in ("sent", "accepted"):
         raise ApiError("A handover is already in progress for this hospital", 409)
-    h = doc("hospitals", choice(body(), "hospital_uid", [x["uid"] for x in query("hospitals")]))
+    h = doc("hospitals", choice(body(), "hospital_uid", [x["uid"] for x in query("hospitals") if x.get("uid")]))
     if not h.get("accepting", True) or h.get("er_status") == "diverting":
         raise ApiError("That hospital is not accepting patients right now", 409)
     if h.get("beds_available", 0) <= 0:

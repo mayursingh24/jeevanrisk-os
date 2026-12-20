@@ -19,7 +19,7 @@ def nearby_volunteers(e):
     radius = current_app.config["VOLUNTEER_RADIUS_KM"]
     in_radius, fallback = [], []
     for v in query("volunteers"):
-        if v["uid"] == e["reporter_uid"] or v.get("active_emergency"):
+        if not v.get("uid") or v["uid"] == e["reporter_uid"] or v.get("active_emergency"):
             continue
         if v.get("lat") is not None and v.get("lng") is not None:
             km = haversine_km(e["lat"], e["lng"], v["lat"], v["lng"])
@@ -41,7 +41,7 @@ def nearby_ambulances(e):
     """AVAILABLE ambulances nearest-first, falling back to all non-busy if none are AVAILABLE."""
     avail, fallback = [], []
     for f in query("ambulances"):
-        if f["uid"] == e["reporter_uid"] or f.get("active_assignment"):
+        if not f.get("uid") or f["uid"] == e["reporter_uid"] or f.get("active_assignment"):
             continue
         km = haversine_km(e["lat"], e["lng"], f["lat"], f["lng"]) if (f.get("lat") is not None and f.get("lng") is not None) else 9999.0
         if f.get("status") == "AVAILABLE":
@@ -121,7 +121,8 @@ def create_emergency():
         if len(notified_hosp_ids) >= MAX_NOTIFIED:
             break
         if (
-            h["uid"] != g.uid
+            h.get("uid")
+            and h["uid"] != g.uid
             and h["uid"] not in notified_hosp_ids
             and h.get("accepting", True)
             and h.get("er_status", "open") != "diverting"
@@ -129,7 +130,7 @@ def create_emergency():
         ):
             notified_hosp_ids.append(h["uid"])
     if not notified_hosp_ids:
-        notified_hosp_ids = [h["uid"] for h in all_hospitals if h["uid"] != g.uid][:MAX_NOTIFIED]
+        notified_hosp_ids = [h["uid"] for h in all_hospitals if h.get("uid") and h["uid"] != g.uid][:MAX_NOTIFIED]
 
     e["notified_uids"] = [v["uid"] for _, v in nearby_vols]
     e["notified_fleet_uids"] = [f["uid"] for _, f in nearby_fleets]
@@ -181,7 +182,7 @@ def create_emergency():
         )
 
     for admin_user in query("users", ("role", "==", "admin")):
-        if admin_user["uid"] != g.uid:
+        if admin_user.get("uid") and admin_user["uid"] != g.uid:
             notify(admin_user["uid"], "sos_broadcast", f"New SOS {eid}: {label} ({severity})",
                    f"Alerted {len(nearby_vols)} vol, {len(nearby_fleets)} amb, {len(e['notified_hospital_uids'])} hosp.", eid)
 
@@ -384,6 +385,8 @@ def fleet_options(eid):
     e = get_emergency(eid)
     options = []
     for f in query("ambulances", ("status", "==", "AVAILABLE")):
+        if not f.get("uid"):
+            continue
         km = haversine_km(e["lat"], e["lng"], f["lat"], f["lng"]) if f.get("lat") is not None else None
         options.append({
             "uid": f["uid"],

@@ -23,7 +23,7 @@ def pick_best_ambulance(emergency, exclude_uids=None):
     excluded = set(exclude_uids or [])
     candidates = []
     for f in query("ambulances", ("status", "==", "AVAILABLE")):
-        if f["uid"] in excluded or f.get("active_assignment"):
+        if not f.get("uid") or f["uid"] in excluded or f.get("active_assignment"):
             continue
         km = None
         if f.get("lat") is not None and f.get("lng") is not None:
@@ -256,6 +256,7 @@ def auto_dispatch_emergency(e, exclude_uids=None):
     add_event(e, "No available ambulance found — escalated to dispatch queue")
     save_emergency(e)
     for admin_user in query("users", ("role", "==", "admin")):
-        notify(admin_user["uid"], "escalation", "Unassigned SOS Escalation",
+        if admin_user.get("uid"):
+            notify(admin_user["uid"], "escalation", "Unassigned SOS Escalation",
                f"{e['id']} ({e['severity']}) has no available ambulance nearby.", e["id"])
     return None

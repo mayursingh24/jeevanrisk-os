@@ -44,6 +44,8 @@ def rank_hospitals(emergency, hospitals, now_ms, weights=None):
     matches, excluded = [], []
 
     for h in hospitals:
+        if not h.get("uid"):
+            continue
         name = h.get("name") or "Hospital"
         reason = None
         if h.get("lat") is None or h.get("lng") is None:
