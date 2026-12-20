@@ -29,9 +29,21 @@ export function board({ pick, empty, actions }) {
       h("span", { class: "muted" }, ago(e.created_ms))));
   }
 
+  function isTransportingToHospital(e) {
+    return (
+      e.hospital_lat != null &&
+      e.hospital_lng != null &&
+      (["PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL"].includes(e.assignment_status) || e.status === "transporting")
+    );
+  }
+
   function buildPoints(e) {
-    const pNote = e.patient_location_ms ? ` (GPS ${ago(e.patient_location_ms)})` : "";
-    const points = [{ role: "incident", lat: e.lat, lng: e.lng, label: `Patient / Incident ${e.id}${pNote}` }];
+    const toHospital = isTransportingToHospital(e);
+    const points = [];
+    if (!toHospital) {
+      const pNote = e.patient_location_ms ? ` (GPS ${ago(e.patient_location_ms)})` : "";
+      points.push({ role: "incident", lat: e.lat, lng: e.lng, label: `Patient / Incident ${e.id}${pNote}` });
+    }
     if (e.fleet_lat != null && e.fleet_lng != null) {
       points.push({
         role: "ambulance",
@@ -52,9 +64,18 @@ export function board({ pick, empty, actions }) {
   }
 
   function mapMeta(e) {
+    const toHospital = isTransportingToHospital(e);
     const ambLive = e.fleet_lat != null;
     const patLive = Boolean(e.patient_location_ms);
-    const live = Boolean(isOpen(e) && (ambLive || patLive));
+    const live = Boolean(isOpen(e) && (ambLive || patLive || toHospital));
+    if (toHospital) {
+      return {
+        locationName: `Route to ${e.hospital_name || "Destination Hospital"}`,
+        address: e.hospital_address || `${e.hospital_lat.toFixed(5)}, ${e.hospital_lng.toFixed(5)}`,
+        live,
+        liveText: "LIVE · Heading to Hospital",
+      };
+    }
     const who = ambLive && patLive ? "LIVE · Both" : (ambLive ? "LIVE · Ambulance" : "LIVE · Patient");
     const eta = e.eta_min && ["ASSIGNED", "EN_ROUTE"].includes(e.assignment_status) ? `${who} · ${e.eta_min} min` : who;
     return {
