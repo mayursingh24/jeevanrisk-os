@@ -227,8 +227,10 @@ def respond_handover(hid):
         hosp = doc("hospitals", g.uid)
         save("hospitals", g.uid, {"beds_available": max(0, hosp.get("beds_available", 0) - 1), "updated_ms": ts})
         e.update(status="handed_over", handover_status="accepted", handed_over_ms=ts)
-        add_event(e, f"{e['hospital_name']} accepted the patient", g.user["name"])
-        notify(e["fleet_uid"], "handover_accepted", "Handover accepted", f"{e['hospital_name']} accepted {e['id']}.", e["id"])
+        if e.get("fleet_uid"):
+            save("ambulances", e["fleet_uid"], {"status": "AVAILABLE", "active_assignment": None})
+        add_event(e, f"{e['hospital_name']} accepted the patient — ambulance trip completed", g.user["name"])
+        notify(e["fleet_uid"], "handover_accepted", "Handover complete — you are free", f"{e['hospital_name']} accepted {e['id']}. Moved to History.", e["id"])
         notify(e["reporter_uid"], "handover_accepted", "Hospital accepted you", f"{e['hospital_name']} accepted your handover.", e["id"])
     else:
         e.update(hospital_uid=None, hospital_name=None, handover_id=None, handover_status="declined", handover_note=note)

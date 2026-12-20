@@ -40,7 +40,7 @@ function overview() {
       root.replaceChildren(
         h("div", { class: "stats" }, tile(e.active, "Active emergencies"), tile(e.unassigned, "Waiting for an ambulance"), tile(e.completed, "Completed"), tile(e.cancelled, "Cancelled")),
         h("div", { class: "panel" }, h("h2", {}, "Response times (average)"),
-          h("dl", { class: "facts" }, [["Report to dispatch", fmt(s.response_minutes.to_dispatch)], ["Dispatch to on scene", fmt(s.response_minutes.dispatch_to_scene)], ["On scene to hospital accepted", fmt(s.response_minutes.scene_to_handover)]].flatMap(([k, v]) => [h("dt", {}, k), h("dd", { class: "num" }, v)])),
+          h("dl", { class: "facts" }, [["Report to dispatch", fmt(s.response_minutes.to_dispatch)], ["Dispatch to on scene", fmt(s.response_minutes.dispatch_to_scene)], ["On scene to hospital accepted", fmt(s.response_minutes.scene_to_handover)]].map(([k, v]) => h("div", { class: "fact-card" }, h("dt", {}, k), h("dd", { class: "num" }, v)))),
           h("p", { class: "hint" }, "Calculated from recorded timestamps of finished steps.")),
         h("div", { class: "stats" },
           tile(`${s.volunteers.available} of ${s.volunteers.total}`, `Volunteers available (${s.volunteers.verified} verified)`),

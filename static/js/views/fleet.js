@@ -67,6 +67,8 @@ function dispatch() {
   const b = board({
     pick: (es) => {
       const mine = es.filter((e) => e.fleet_uid === app.user.uid && isOpen(e)
+        && e.status !== "handed_over"
+        && e.handover_status !== "accepted"
         && e.assignment_status !== "TIMED_OUT"
         && !(e.dispatched_ms && (Date.now() - e.dispatched_ms >= TWO_HR_MS)));
       if (mine.length) return mine;

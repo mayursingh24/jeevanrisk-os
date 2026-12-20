@@ -25,6 +25,7 @@ export function board({ pick, empty, actions }) {
     h("div", { class: "row small", style: "margin-top:.25rem" },
       h("span", { class: "tag" }, STATUS[e.status] || e.status),
       app.user?.role === "hospital" && e.hospital_uid === app.user.uid ? h("span", { class: "tag good" }, "Accepted") : null,
+      app.user?.role === "fleet" && (e.status === "handed_over" || e.handover_status === "accepted") && e.fleet_uid === app.user.uid ? h("span", { class: "tag good" }, "Completed") : null,
       app.user?.role === "fleet" && (e.fleet_cancellations || []).some((c) => c.uid === app.user.uid) && e.fleet_uid !== app.user.uid ? h("span", { class: "tag warn" }, "Cancelled by you") : null,
       h("span", { class: "muted" }, ago(e.created_ms))));
   }
@@ -246,7 +247,7 @@ function facts(e) {
   if (e.fleet_cancellations?.length) {
     rows.push(["Ambulance cancellations", e.fleet_cancellations.map((c) => `${c.callsign}${c.driver_name ? ` (${c.driver_name})` : ""}: ${c.reason} · ${ago(c.ms)}`).join(" | ")]);
   }
-  return h("dl", { class: "facts" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
+  return h("dl", { class: "facts" }, rows.map(([k, v]) => h("div", { class: "fact-card" }, h("dt", {}, k), h("dd", {}, v))));
 }
 
 const VITAL_LABELS = { hr: "Heart rate", bp_sys: "BP systolic", bp_dia: "BP diastolic", spo2: "SpO2 %", rr: "Resp. rate", temp_c: "Temp °C", gcs: "GCS" };
@@ -270,7 +271,7 @@ export function handoverSummary(ho) {
       ["Medications", s.medications || "Not recorded"],
       ["Notes", s.notes || "None"],
       ["Crew", `${s.crew.callsign} (${s.crew.plate}), assessed by ${s.crew.author}`],
-    ].flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+    ].map(([k, v]) => h("div", { class: "fact-card" }, h("dt", {}, k), h("dd", {}, v)))),
     vit.length ? h("div", { class: "vitals" }, vit.map(([k, v]) => h("div", { class: "stat" }, h("b", {}, v), VITAL_LABELS[k] || k))) : h("p", { class: "muted small" }, "No vitals recorded."),
     s.scene ? h("p", { class: "small" }, h("strong", {}, "Scene report: "), `${s.scene.patients} patient(s), conscious: ${s.scene.conscious}, breathing: ${s.scene.breathing}, severe bleeding: ${s.scene.severe_bleeding}`, s.scene.hazards ? `, hazards: ${s.scene.hazards}` : "") : null,
     list("Checklist not completed", s.checklist_missing),

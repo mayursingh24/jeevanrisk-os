@@ -38,6 +38,7 @@ function historyView() {
         const wasCancelledByMe = (e.fleet_cancellations || []).some((c) => c.uid === uid)
           || (e.timed_out_fleet_uids || []).includes(uid);
         if (wasCancelledByMe && e.fleet_uid !== uid) return true;
+        if (e.fleet_uid === uid && (e.status === "handed_over" || e.handover_status === "accepted")) return true;
         return !isOpen(e) && (e.fleet_uid === uid || (e.history_fleet_uids || []).includes(uid));
       }
       if (role === "hospital") {
