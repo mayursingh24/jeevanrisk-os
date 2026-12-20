@@ -309,11 +309,15 @@ function assessmentPanel(e) {
 }
 
 export function handoverPanel(e) {
-  const ho = e.handover_id ? data.hospital_handovers[e.handover_id] : null;
+  const ho = e.handover_id ? (data.hospital_handovers[e.handover_id] || {
+    id: e.handover_id,
+    status: e.handover_status || "sent",
+    summary: e.handover_summary || null,
+  }) : null;
   const sec = h("section", { class: "sub" }, h("h3", {}, "Hospital handover"));
   if (e.handover_status === "declined") sec.append(h("p", { class: "error" }, `Declined: ${e.handover_note || "no reason given"}. Choose another hospital.`));
   if (!e.hospital_uid) { sec.append(h("p", { class: "muted" }, "Choose a destination hospital first.")); return sec; }
-  if (!ho && !e.handover_id) {
+  if (!ho) {
     if (!e.last_assessment_id) {
       sec.append(h("p", { class: "small muted" }, "Save the quick patient assessment above first to enable handover."),
         h("button", { type: "button", class: "btn", disabled: true, style: "width:100%" }, "Save assessment first"));
@@ -333,7 +337,7 @@ export function handoverPanel(e) {
     return sec;
   }
   sec.append(h("p", {}, h("span", { class: "tag " + (ho.status === "accepted" ? "good" : "warn") }, ho.status === "accepted" ? "Accepted by hospital" : "Waiting for hospital")),
-    h("details", {}, h("summary", {}, "What the hospital sees"), handoverSummary(ho)));
+    ho.summary ? h("details", {}, h("summary", {}, "What the hospital sees"), handoverSummary(ho)) : null);
   if (app.cfg.aiEnabled && ho.status === "sent") sec.append(keep("ai:" + ho.id, () => aiSection(ho)));
   return sec;
 }

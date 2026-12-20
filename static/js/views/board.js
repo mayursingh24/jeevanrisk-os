@@ -108,6 +108,7 @@ export function board({ pick, empty, actions }) {
       shown.fleet === cur.fleet_uid &&
       shown.hosp === cur.hospital_uid &&
       shown.handover === cur.handover_status &&
+      shown.ho === cur.handover_id &&
       shown.assess === cur.last_assessment_id &&
       shown.pstat === cur.patient_status &&
       shown.cancels === (cur.fleet_cancellations?.length || 0) &&
@@ -134,6 +135,7 @@ export function board({ pick, empty, actions }) {
       fleet: cur.fleet_uid,
       hosp: cur.hospital_uid,
       handover: cur.handover_status,
+      ho: cur.handover_id,
       assess: cur.last_assessment_id,
       pstat: cur.patient_status,
       cancels: cur.fleet_cancellations?.length || 0,

@@ -195,7 +195,7 @@ def send_handover(eid):
         "responded_ms": None,
         "response_note": "",
     })
-    e.update(handover_id=hid, handover_status="sent", handover_note="")
+    e.update(handover_id=hid, handover_status="sent", handover_note="", handover_summary=summary)
     add_event(e, f"Handover sent to {e['hospital_name']}", g.user["name"])
     save_emergency(e)
     log_system("handover_sent", g.uid, g.user["role"], eid, {"handover_id": hid, "hospital_uid": e["hospital_uid"]})
@@ -255,6 +255,14 @@ def update_handover_status(hid):
     save("hospital_handovers", hid, {"patient_status": patient_status, "patient_status_note": note, "updated_ms": ts})
     e = get_emergency(h["emergency_id"])
     e["patient_status"] = patient_status
+    if patient_status == "DISCHARGED":
+        e.update(status="completed", assignment_status="COMPLETED", completed_ms=ts)
+        if e.get("assignment_id"):
+            save("fleet_assignments", e["assignment_id"], {"status": "COMPLETED", "updated_ms": ts})
+        if e.get("fleet_uid"):
+            save("ambulances", e["fleet_uid"], {"status": "AVAILABLE", "active_assignment": None})
+        from data import release_resources
+        release_resources(e)
     add_event(e, f"Hospital status: {patient_status.replace('_', ' ')}" + (f" ({note})" if note else ""), g.user["name"])
     save_emergency(e)
     notify(e["reporter_uid"], "hospital_status", "Hospital status update", f"{e['id']}: {patient_status.replace('_', ' ')}", e["id"])

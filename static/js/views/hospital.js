@@ -100,9 +100,15 @@ function incoming() {
             act("Accept & Reserve Bed", "primary", () => api(`/emergencies/${e.id}/hospital-respond`, { method: "POST", body: { action: "accept" } }), "Hospital confirmed for incoming patient"),
             act("Decline", "", () => api(`/emergencies/${e.id}/hospital-respond`, { method: "POST", body: { action: "reject" } }), "Declined")))];
       }
-      const ho = e.handover_id ? data.hospital_handovers[e.handover_id] : null;
+      const ho = e.handover_id ? (data.hospital_handovers[e.handover_id] || {
+        id: e.handover_id,
+        status: e.handover_status || "sent",
+        summary: e.handover_summary || null,
+        patient_status: e.patient_status || null,
+        responded_ms: e.handed_over_ms || null,
+      }) : null;
       if (!ho) return [prepBrief, h("p", { class: "muted" }, "You are the confirmed destination hospital. The crew's full handover summary appears here once sent.")];
-      const parts = [prepBrief, h("section", { class: "sub" }, h("h3", {}, "Patient handover"), handoverSummary(ho))];
+      const parts = [prepBrief, h("section", { class: "sub" }, h("h3", {}, "Patient handover"), ho.summary ? handoverSummary(ho) : h("p", { class: "muted small" }, "Loading handover summary..."))];
       if (ho.status === "sent") parts.push(h("section", { class: "sub" }, keep("ho:" + ho.id, () => respond(ho))));
       else {
         parts.push(h("section", { class: "sub" },
