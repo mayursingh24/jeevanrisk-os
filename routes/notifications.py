@@ -1,7 +1,7 @@
 from flask import Blueprint, g
 
 from auth import require_auth
-from data import doc, query, save
+from data import delete_doc, doc, query, save
 from util import ApiError, ok
 
 bp = Blueprint("notifications", __name__, url_prefix="/api")
@@ -29,4 +29,13 @@ def mark_read(nid):
 def mark_all():
     for n in query("notifications", ("user_uid", "==", g.uid), ("read", "==", False)):
         save("notifications", n["id"], {"read": True})
+    return ok({})
+
+
+@bp.post("/notifications/clear")
+@require_auth()
+def clear_all():
+    for n in query("notifications", ("user_uid", "==", g.uid)):
+        if n.get("id"):
+            delete_doc("notifications", n["id"])
     return ok({})

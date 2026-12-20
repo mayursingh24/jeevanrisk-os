@@ -2,7 +2,7 @@ import { api } from "./api.js";
 import { logout } from "./firebase.js";
 import { stopAllGps, syncRoleGps } from "./gps.js";
 import { app } from "./state.js";
-import { data, onChange, startWatching } from "./store.js";
+import { data, onChange, refreshNow, startWatching } from "./store.js";
 import { activitiesCard, ago, h, svgIcon, toast } from "./ui.js";
 import { adminViews } from "./views/admin.js";
 import { board, isOpen } from "./views/board.js";
@@ -173,6 +173,23 @@ export function renderShell() {
     }
   }
 
+  function shouldPopup(n) {
+    const role = app.user?.role;
+    if (role === "fleet" && ["dispatch_request", "sos_broadcast"].includes(n.type)) {
+      const busy = Boolean(app.profile?.active_assignment)
+        || Object.values(data.emergencies).some(
+          (e) => e.fleet_uid === app.user.uid && isOpen(e) && e.status !== "handed_over" && e.handover_status !== "accepted",
+        );
+      if (busy) return false;
+    }
+    if (role === "hospital" && n.type === "hospital_alert") {
+      const p = app.profile || {};
+      const canTakeMore = p.accepting !== false && p.er_status !== "diverting" && (p.beds_available ?? 1) > 0;
+      if (!canTakeMore) return false;
+    }
+    return true;
+  }
+
   const unread = () => Object.values(data.notifications).filter((n) => !n.read).sort((a, b) => b.created_ms - a.created_ms);
   function drawBell() {
     const u = unread();
@@ -181,7 +198,7 @@ export function renderShell() {
     let played = false;
     for (const n of u) {
       const toastsOn = localStorage.getItem("jr_notifications") !== "0";
-      if (!seen.has(n.id) && seeded && toastsOn) {
+      if (!seen.has(n.id) && seeded && toastsOn && shouldPopup(n)) {
         toast(`${n.title}: ${n.body}`);
         if (!played) { played = true; playAlertTone(); }
       }
@@ -193,22 +210,39 @@ export function renderShell() {
   function drawPanel() {
     const all = Object.values(data.notifications).sort((a, b) => b.created_ms - a.created_ms).slice(0, 15);
     const uCount = unread().length;
+    const actions = h("div", { class: "row" },
+      uCount ? h("button", {
+        type: "button",
+        class: "btn sm ghost",
+        onclick: async (ev) => {
+          ev.stopPropagation();
+          await api("/notifications/read-all", { method: "POST" }).catch(() => {});
+          await refreshNow();
+        },
+      }, "Mark all read") : null,
+      all.length ? h("button", {
+        type: "button",
+        class: "btn sm ghost",
+        onclick: async (ev) => {
+          ev.stopPropagation();
+          await api("/notifications/clear", { method: "POST" }).catch(() => {});
+          data.notifications = {};
+          drawBell();
+          await refreshNow();
+        },
+      }, "Clear all") : null);
     panel.replaceChildren(activitiesCard({
       title: uCount ? `${uCount} New ${uCount === 1 ? "Activity" : "Activities"}` : "Recent Alerts",
       subtitle: "Click an alert to mark read",
       emptyText: "No alerts yet.",
       fullWidth: true,
-      headerRight: uCount ? h("button", {
-        type: "button",
-        class: "btn sm ghost",
-        onclick: (ev) => { ev.stopPropagation(); api("/notifications/read-all", { method: "POST" }).catch(() => {}); },
-      }, "Mark all read") : null,
+      headerRight: (uCount || all.length) ? actions : null,
       activities: all.map((n) => ({
         title: n.title,
         desc: n.body,
         time: ago(n.created_ms),
         unread: !n.read,
-        onClick: () => !n.read && api(`/notifications/${n.id}/read`, { method: "POST" }).catch(() => {}),
+        onClick: () => !n.read && api(`/notifications/${n.id}/read`, { method: "POST" }).then(() => refreshNow()).catch(() => {}),
       })),
     }));
   }
