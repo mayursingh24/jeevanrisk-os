@@ -131,15 +131,58 @@ export function lifecycle(e) {
   if (e.handover_status === "accepted" && !e.fleet_dropped) {
     sec.append(
       h("p", { class: "small", style: "margin:10px 0 8px" }, h("span", { class: "tag good" }, "Heading to Hospital"), ` ${e.hospital_name || "Hospital"} accepted handover. Follow the route above and tap below when you drop the patient.`),
-      act("Arrived at Hospital & Drop Patient", "primary", async () => {
-        const r = await api(`/emergencies/${e.id}/drop-patient`, { method: "POST", body: {} });
-        if (app.profile) {
-          app.profile.status = "AVAILABLE";
-          app.profile.active_assignment = null;
-        }
-        await refreshNow();
-        return r;
-      }, "Drop completed! You are now free and order moved to History."));
+      h("button", {
+        type: "button",
+        class: "btn primary",
+        onclick: () => {
+          const fare = h("input", { type: "number", min: 0, max: 10000000, step: "0.01", placeholder: "e.g. 1200 (0 if free)" });
+          const payer = h("select", {},
+            ["Hospital (On Bill)", "Patient (Direct)", "Free / Govt Scheme"].map((v) => h("option", { value: v }, v)));
+          const note = h("input", { type: "text", maxlength: 200, placeholder: "Optional note (e.g. UPI paid / toll included)" });
+          const err = h("p", { class: "error", role: "alert" });
+          let closeDlg = () => {};
+          const submitBtn = runActionButton({
+            label: "Confirm Drop & Complete Trip",
+            type: "submit",
+            cls: "primary",
+            errEl: err,
+            okMsg: "Drop completed! You are now free and trip moved to History.",
+            fn: async () => {
+              const r = await api(`/emergencies/${e.id}/drop-patient`, {
+                method: "POST",
+                body: {
+                  ambulance_charge: Math.max(0, Number(fare.value) || 0),
+                  ambulance_payer: payer.value,
+                  ambulance_payment_note: note.value.trim(),
+                },
+              });
+              if (app.profile) {
+                app.profile.status = "AVAILABLE";
+                app.profile.active_assignment = null;
+              }
+              await refreshNow();
+              closeDlg();
+              return r;
+            },
+          });
+          const dlg = openDialog({
+            title: "Drop Patient & Submit Ambulance Fare",
+            description: `Confirm arrival at ${e.hospital_name || "hospital"}. Your fare is sent privately to the hospital for billing.`,
+            content: (close) => {
+              closeDlg = close;
+              return h("form", { onsubmit: submitBtn.execute },
+                field("Ambulance Charge (₹)", fare),
+                field("Paid By / Settlement", payer),
+                field("Payment Note (optional)", note),
+                err,
+                h("div", { class: "jr-dialog-actions" },
+                  h("button", { type: "button", class: "btn", onclick: close }, "Cancel"),
+                  submitBtn.el));
+            },
+          });
+          closeDlg = dlg.close;
+        },
+      }, "Arrived at Hospital & Drop Patient"));
     return sec;
   }
   if (cur === "PATIENT_PICKED_UP" && e.handover_status !== "accepted") {

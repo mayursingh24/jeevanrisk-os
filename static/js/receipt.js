@@ -4,9 +4,12 @@ import { field, h, openDialog, runActionButton } from "./ui.js";
 
 export function openReceiptDialog(ho, e, { completeDischarge = true } = {}) {
   const prev = e.receipt || {};
+  const ambBill = e.ambulance_billing || null;
   const valFor = (key) => {
     const it = (prev.items || []).find((x) => x.key === key);
-    return it ? String(it.amount) : "";
+    if (it) return String(it.amount);
+    if (key === "ambulance_charge" && ambBill && ambBill.amount > 0) return String(ambBill.amount);
+    return "";
   };
   const numIn = (val, ph = "0") => h("input", { type: "number", min: 0, max: 10000000, step: "0.01", value: val, placeholder: ph });
   const f = {
@@ -86,6 +89,9 @@ export function openReceiptDialog(ho, e, { completeDischarge = true } = {}) {
     content: (close) => {
       closeDlg = close;
       return h("form", { onsubmit: saveBtn.execute },
+        ambBill ? h("div", { class: "banner", style: "margin-bottom:12px" },
+          h("strong", {}, "Ambulance fare reported: "),
+          `₹${Number(ambBill.amount || 0).toLocaleString("en-IN")} · ${ambBill.payer || "Hospital (On Bill)"}` + (ambBill.note ? ` (${ambBill.note})` : "")) : null,
         h("div", { class: "grid2" },
           field("Ambulance / Transport (₹)", f.ambulance_charge),
           field("ER / Consultation (₹)", f.er_charge),

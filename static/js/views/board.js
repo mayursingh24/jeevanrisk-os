@@ -173,9 +173,25 @@ function timelineSection(e) {
 }
 
 function receiptCard(e) {
+  const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  // Privacy: Ambulance ONLY sees its own fare, never the hospital's full medical discharge bill
+  if (app.user?.role === "fleet") {
+    const ab = e.ambulance_billing;
+    if (!ab) return null;
+    return h("section", { class: "sub receipt-card" },
+      h("div", { class: "receipt-head" },
+        h("div", {},
+          h("h3", { style: "margin:0" }, "Ambulance Trip Fare"),
+          h("span", { class: "small muted num" }, `Ref: ${e.id} · ${clock(ab.submitted_ms)}`)),
+        h("span", { class: "tag good" }, ab.payer || "Submitted")),
+      h("div", { class: "receipt-summary" },
+        h("div", { class: "receipt-row receipt-total", style: "border-top:0;padding-top:0;margin-top:0" },
+          h("span", {}, "Your Ambulance Charge"),
+          h("strong", { class: "num" }, money(ab.amount)))),
+      ab.note ? h("p", { class: "small muted", style: "margin:8px 0 0" }, ab.note) : null);
+  }
   const r = e.receipt;
   if (!r) return null;
-  const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   return h("section", { class: "sub receipt-card" },
     h("div", { class: "receipt-head" },
       h("div", {},

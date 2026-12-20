@@ -197,6 +197,14 @@ def create_emergency():
     }, 201)
 
 
+def _strip_for_role(e, role):
+    if role == "fleet" and "receipt" in e:
+        out = dict(e)
+        out.pop("receipt", None)
+        return out
+    return e
+
+
 @bp.get("/emergencies")
 @require_auth()
 def list_emergencies():
@@ -243,7 +251,7 @@ def list_emergencies():
     else:
         rows = query("emergencies")
         expire_stale_assignments(rows)
-    return ok({"emergencies": sorted(rows, key=lambda r: -r["created_ms"])[:200]})
+    return ok({"emergencies": [_strip_for_role(r, role) for r in sorted(rows, key=lambda r: -r["created_ms"])[:200]]})
 
 
 @bp.get("/emergencies/<eid>")
@@ -254,7 +262,7 @@ def get_one(eid):
     expire_stale_sos(e)
     if not can_view(g.user, e):
         raise ApiError("You do not have access to this emergency", 403)
-    return ok({"emergency": e})
+    return ok({"emergency": _strip_for_role(e, g.user["role"])})
 
 
 @bp.get("/emergencies/<eid>/history")

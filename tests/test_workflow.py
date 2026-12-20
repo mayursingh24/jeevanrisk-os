@@ -412,9 +412,13 @@ def test_discharge_receipt_charges_discount_and_subsidy(env):
     ho = call(c, "post", f"/api/emergencies/{eid}/handover", H("amb"), expect=201)["handover_id"]
     call(c, "post", f"/api/handovers/{ho}/respond", H("hosp"), {"action": "accept"}, 200)
 
-    # Ambulance confirms physical drop at ER door -> frees ambulance and records arrival
-    dropped = call(c, "post", f"/api/emergencies/{eid}/drop-patient", H("amb"), {}, 200)["emergency"]
+    # Ambulance confirms physical drop at ER door with its own fare -> frees ambulance and records arrival
+    dropped = call(c, "post", f"/api/emergencies/{eid}/drop-patient", H("amb"), {
+        "ambulance_charge": 1500, "ambulance_payer": "Hospital (On Bill)", "ambulance_payment_note": "AC ALS unit",
+    }, 200)["emergency"]
     assert dropped["fleet_dropped"] is True and dropped["assignment_status"] == "COMPLETED"
+    assert dropped["ambulance_billing"]["amount"] == 1500.0
+    assert dropped["ambulance_billing"]["payer"] == "Hospital (On Bill)"
     assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
 
     res = call(c, "post", f"/api/handovers/{ho}/status", H("hosp"), {
@@ -445,6 +449,10 @@ def test_discharge_receipt_charges_discount_and_subsidy(env):
     pat_e = call(c, "get", f"/api/emergencies/{eid}", H("vic"), expect=200)["emergency"]
     assert pat_e["status"] == "completed"
     assert pat_e["receipt"]["net_payable"] == 5500.0
+    # Privacy: ambulance must NOT see hospital's full discharge receipt
+    amb_e = call(c, "get", f"/api/emergencies/{eid}", H("amb"), expect=200)["emergency"]
+    assert "receipt" not in amb_e
+    assert amb_e["ambulance_billing"]["amount"] == 1500.0
     assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
     assert "receipt" in {n["type"] for n in call(c, "get", "/api/notifications", H("vic"))["notifications"]}
 
