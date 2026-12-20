@@ -185,7 +185,7 @@ function createLiveMap(box, initialPoints, fallback, onRouteInfo) {
         if (pt.label) marker.setPopupContent(pt.label);
       } else {
         marker = window.L.marker(latlng, { icon: makeMarkerIcon(pt.role || "incident") }).addTo(map);
-        if (pt.label) marker.bindPopup(pt.label);
+        if (pt.label) marker.bindPopup(pt.label, { autoPanPadding: [24, 24] });
         markers.set(key, marker);
       }
     });

@@ -56,8 +56,7 @@ export function board({ pick, empty, actions }) {
       });
     }
     if (e.hospital_lat != null && e.hospital_lng != null) {
-      const hideHospBeforePickup = app.user?.role === "fleet"
-        && !["PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL", "COMPLETED"].includes(e.assignment_status)
+      const hideHospBeforePickup = !["PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL", "COMPLETED"].includes(e.assignment_status)
         && !["transporting", "handed_over", "completed"].includes(e.status);
       if (!hideHospBeforePickup) {
         points.push({
