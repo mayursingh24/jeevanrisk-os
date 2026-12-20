@@ -71,11 +71,44 @@ function createLiveMap(box, initialPoints, fallback, onRouteInfo) {
   let map = null;
   let routeLine = null;
   const markers = new Map();
+  const markerAnim = new Map();
+  const lastMotion = new Map();
+  let lastSpeedKmh = null;
   let currentPoints = initialPoints;
   let lastRouteKey = "";
   let routeAbort = null;
   let autoFollow = true;
   let lastCount = initialPoints.length;
+
+  function haversineKm(a, b) {
+    const R = 6371;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(b[0] - a[0]);
+    const dLng = toRad(b[1] - a[1]);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function animateMarkerTo(key, marker, target, durationMs = 1200) {
+    const prevRaf = markerAnim.get(key);
+    if (prevRaf) cancelAnimationFrame(prevRaf);
+    const start = marker.getLatLng();
+    const dLat = target[0] - start.lat;
+    const dLng = target[1] - start.lng;
+    if (Math.abs(dLat) < 1e-6 && Math.abs(dLng) < 1e-6) {
+      marker.setLatLng(target);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / durationMs);
+      const ease = 1 - (1 - t) ** 3;
+      marker.setLatLng([start.lat + dLat * ease, start.lng + dLng * ease]);
+      if (t < 1) markerAnim.set(key, requestAnimationFrame(step));
+      else markerAnim.delete(key);
+    };
+    markerAnim.set(key, requestAnimationFrame(step));
+  }
 
   async function fetchShortestRoute(waypoints) {
     const key = waypoints.map((c) => `${c[0].toFixed(4)},${c[1].toFixed(4)}`).join(";");
@@ -105,10 +138,14 @@ function createLiveMap(box, initialPoints, fallback, onRouteInfo) {
           opacity: 0.88,
         }).addTo(map);
       }
-      const km = (route.distance / 1000).toFixed(1);
-      const mins = Math.max(1, Math.round(route.duration / 60));
+      const kmNum = route.distance / 1000;
+      const km = kmNum.toFixed(1);
+      const osrmMins = Math.max(1, Math.round(route.duration / 60));
+      const useLiveSpeed = lastSpeedKmh != null && lastSpeedKmh >= 5 && lastSpeedKmh <= 120;
+      const mins = useLiveSpeed ? Math.max(1, Math.round((kmNum / lastSpeedKmh) * 60)) : osrmMins;
+      const speedNote = useLiveSpeed ? ` (${Math.round(lastSpeedKmh)} km/h live)` : " shortest road route";
       const steps = (route.legs || []).flatMap((leg) => (leg.steps || []).map(formatStep));
-      onRouteInfo?.({ summary: `${km} km · ~${mins} min shortest road route`, steps });
+      onRouteInfo?.({ summary: `${km} km · ~${mins} min${speedNote}`, steps });
     } catch {
       // Keep straight-line fallback if OSRM is unreachable
     }
@@ -119,15 +156,32 @@ function createLiveMap(box, initialPoints, fallback, onRouteInfo) {
     if (!map || !pts.length) return;
     const seen = new Set();
     const bounds = [];
+    const nowMs = Date.now();
 
     pts.forEach((pt, idx) => {
       const key = pt.role || `pt-${idx}`;
       seen.add(key);
       const latlng = [pt.lat, pt.lng];
       bounds.push(latlng);
+
+      if (key === "ambulance") {
+        const prev = lastMotion.get(key);
+        if (prev && nowMs > prev.ms) {
+          const dtHours = (nowMs - prev.ms) / 3600000;
+          const distKm = haversineKm(prev.pos, latlng);
+          if (distKm >= 0.01 && dtHours > 0) {
+            const rawSpeed = distKm / dtHours;
+            if (rawSpeed >= 3 && rawSpeed <= 120) {
+              lastSpeedKmh = lastSpeedKmh == null ? rawSpeed : (lastSpeedKmh * 0.6 + rawSpeed * 0.4);
+            }
+          }
+        }
+        lastMotion.set(key, { pos: latlng, ms: nowMs });
+      }
+
       let marker = markers.get(key);
       if (marker) {
-        marker.setLatLng(latlng);
+        animateMarkerTo(key, marker, latlng);
         if (pt.label) marker.setPopupContent(pt.label);
       } else {
         marker = window.L.marker(latlng, { icon: makeMarkerIcon(pt.role || "incident") }).addTo(map);
@@ -138,6 +192,9 @@ function createLiveMap(box, initialPoints, fallback, onRouteInfo) {
 
     for (const [key, marker] of markers.entries()) {
       if (!seen.has(key)) {
+        const prevRaf = markerAnim.get(key);
+        if (prevRaf) cancelAnimationFrame(prevRaf);
+        markerAnim.delete(key);
         map.removeLayer(marker);
         markers.delete(key);
       }
