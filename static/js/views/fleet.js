@@ -241,25 +241,28 @@ export function destinationPanel(e) {
 function assessmentPanel(e) {
   const checks = app.meta.checklist.map((c) => ({ key: c.key, box: h("input", { type: "checkbox" }), label: c.label }));
   const vit = {};
-  const vitalInput = (k, label, max, step = 1) => { vit[k] = h("input", { type: "number", min: 0, max, step }); return h("label", { class: "small" }, label, vit[k]); };
-  const sel = (opts) => h("select", {}, opts.map(([v, l]) => h("option", { value: v }, l)));
+  const vitalInput = (k, label, max, step = 1) => { vit[k] = h("input", { type: "number", min: 0, max, step, placeholder: "Optional" }); return h("label", { class: "small" }, label, vit[k]); };
+  const sel = (opts, def = "") => h("select", { value: def }, opts.map(([v, l]) => h("option", { value: v }, l)));
   const avpu = sel([["", "Not recorded"], ["A", "Alert"], ["V", "Responds to voice"], ["P", "Responds to pain"], ["U", "Unresponsive"]]);
-  const cond = sel([["", "Choose"], ["stable", "Stable"], ["serious", "Serious"], ["critical", "Critical"]]);
-  const sex = sel([["unknown", "Unknown"], ["female", "Female"], ["male", "Male"], ["other", "Other"]]);
-  const txt = (max, ph = "") => h("input", { type: "text", maxlength: max, placeholder: ph });
+  const cond = sel([["stable", "Stable"], ["serious", "Serious"], ["critical", "Critical"]], e.last_assessment_condition || "serious");
+  const sex = sel([["unknown", "Unknown"], ["female", "Female"], ["male", "Male"], ["other", "Other"]], "unknown");
+  const txt = (max, ph = "", val = "") => h("input", { type: "text", maxlength: max, placeholder: ph, value: val });
   const f = {
-    name: txt(80), age: h("input", { type: "number", min: 0, max: 120 }), complaint: txt(300),
-    breathing_status: txt(120, "e.g. Normal, Labored, Shallow"),
-    visible_injuries: txt(300, "e.g. Laceration on left arm"),
-    reported_symptoms: txt(300, "e.g. Chest tightness, dizziness"),
-    basic_observations: txt(300, "e.g. Pale, diaphoretic"),
-    interventions: txt(500), allergies: txt(200), medications: txt(300), notes: txt(500),
+    name: txt(80), age: h("input", { type: "number", min: 0, max: 120 }),
+    complaint: txt(300, "e.g. Chest pain, road accident injury", e.last_assessment_complaint || e.description || ""),
+    breathing_status: txt(120, "e.g. Normal, Labored"),
+    visible_injuries: txt(300, "Optional"),
+    reported_symptoms: txt(300, "Optional"),
+    basic_observations: txt(300, "Optional"),
+    interventions: txt(500, "Optional"), allergies: txt(200, "Optional"), medications: txt(300, "Optional"), notes: txt(500, "Optional"),
   };
   const err = h("p", { class: "error", role: "alert" });
-  const send = h("button", { type: "submit", class: "btn primary" }, "Save assessment");
+  const send = h("button", { type: "submit", class: "btn primary", style: "width:100%;margin-top:8px" }, e.last_assessment_id ? "Update Assessment" : "Save Quick Assessment");
+  const hasSaved = Boolean(e.last_assessment_id);
   const form = h("form", {
     onsubmit: async (ev) => {
       ev.preventDefault();
+      if (!f.complaint.value.trim()) { err.textContent = "Enter a short main complaint."; f.complaint.focus(); return; }
       const vitals = {};
       for (const [k, i] of Object.entries(vit)) if (i.value !== "") vitals[k] = i.value;
       const body = {
@@ -267,7 +270,7 @@ function assessmentPanel(e) {
         vitals,
         avpu: avpu.value || null,
         condition: cond.value,
-        complaint: f.complaint.value,
+        complaint: f.complaint.value.trim(),
         patient_name: f.name.value,
         age: f.age.value,
         sex: sex.value,
@@ -280,21 +283,29 @@ function assessmentPanel(e) {
         medications: f.medications.value,
         notes: f.notes.value,
       };
-      const r = await run(send, () => api(`/emergencies/${e.id}/assessment`, { method: "POST", body }), "Assessment saved. You can now send the handover.", err);
+      const r = await run(send, () => api(`/emergencies/${e.id}/assessment`, { method: "POST", body }), "Assessment saved! Now tap Send handover.", err);
       if (r) forget("assess:" + e.id);
     },
   },
-  h("fieldset", { class: "checks" }, h("legend", { class: "legend" }, "Paramedic checklist"), checks.map((c) => h("label", {}, c.box, c.label))),
-  h("div", { class: "vitals" }, vitalInput("hr", "Heart rate", 300), vitalInput("bp_sys", "BP systolic", 320), vitalInput("bp_dia", "BP diastolic", 220),
-    vitalInput("spo2", "SpO2 %", 100), vitalInput("rr", "Resp. rate", 80), vitalInput("temp_c", "Temp °C", 45, 0.1), vitalInput("gcs", "GCS (3 to 15)", 15)),
-  h("div", { class: "grid2", style: "margin-top:1rem" }, field("Consciousness (AVPU)", avpu), field("Condition", cond), field("Patient name", f.name), field("Age", f.age), field("Sex", sex), field("Breathing status", f.breathing_status)),
-  field("Main complaint", f.complaint),
-  h("div", { class: "grid2" }, field("Visible injuries", f.visible_injuries), field("Reported symptoms", f.reported_symptoms)),
-  field("Basic observations", f.basic_observations),
-  field("Interventions given", f.interventions),
-  h("div", { class: "grid2" }, field("Allergies", f.allergies), field("Current medications", f.medications)),
-  field("Notes", f.notes), err, send);
-  return h("details", { class: "sub" }, h("summary", {}, "Paramedic checklist and patient assessment"), form);
+  h("div", { class: "grid2" }, field("Condition", cond), field("Main complaint *", f.complaint)),
+  h("div", { class: "vitals", style: "margin-bottom:8px" }, vitalInput("spo2", "SpO2 %", 100), vitalInput("hr", "Heart rate", 300), vitalInput("bp_sys", "BP systolic", 320)),
+  h("details", { class: "small", style: "margin-bottom:8px" },
+    h("summary", {}, "More clinical details (optional)"),
+    h("div", { style: "margin-top:8px" },
+      h("fieldset", { class: "checks" }, h("legend", { class: "legend" }, "Paramedic checklist"), checks.map((c) => h("label", {}, c.box, c.label))),
+      h("div", { class: "vitals" }, vitalInput("bp_dia", "BP diastolic", 220), vitalInput("rr", "Resp. rate", 80), vitalInput("temp_c", "Temp °C", 45, 0.1), vitalInput("gcs", "GCS (3 to 15)", 15)),
+      h("div", { class: "grid2", style: "margin-top:8px" }, field("Consciousness (AVPU)", avpu), field("Patient name", f.name), field("Age", f.age), field("Sex", sex), field("Breathing status", f.breathing_status)),
+      h("div", { class: "grid2" }, field("Visible injuries", f.visible_injuries), field("Reported symptoms", f.reported_symptoms)),
+      field("Basic observations", f.basic_observations),
+      field("Interventions given", f.interventions),
+      h("div", { class: "grid2" }, field("Allergies", f.allergies), field("Current medications", f.medications)),
+      field("Notes", f.notes))),
+  err, send);
+  return h("section", { class: "sub" },
+    h("div", { class: "row", style: "justify-content:space-between;margin-bottom:8px" },
+      h("h3", {}, "Quick patient assessment"),
+      hasSaved ? h("span", { class: "tag good" }, "Saved") : h("span", { class: "tag warn" }, "Required for handover")),
+    form);
 }
 
 export function handoverPanel(e) {
@@ -302,8 +313,13 @@ export function handoverPanel(e) {
   const sec = h("section", { class: "sub" }, h("h3", {}, "Hospital handover"));
   if (e.handover_status === "declined") sec.append(h("p", { class: "error" }, `Declined: ${e.handover_note || "no reason given"}. Choose another hospital.`));
   if (!e.hospital_uid) { sec.append(h("p", { class: "muted" }, "Choose a destination hospital first.")); return sec; }
-  if (!ho) {
-    sec.append(h("p", {}, `Ready to send to ${e.hospital_name}. The latest patient assessment is included.`),
+  if (!ho && !e.handover_id) {
+    if (!e.last_assessment_id) {
+      sec.append(h("p", { class: "small muted" }, "Save the quick patient assessment above first to enable handover."),
+        h("button", { type: "button", class: "btn", disabled: true, style: "width:100%" }, "Save assessment first"));
+      return sec;
+    }
+    sec.append(h("p", {}, `Ready to send to ${e.hospital_name}. Quick assessment attached.`),
       runActionButton({
         label: "Send handover",
         cls: "primary",

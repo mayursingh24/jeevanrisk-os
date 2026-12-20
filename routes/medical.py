@@ -102,9 +102,16 @@ def patient_assessment(eid):
         "notes": text(b, "notes", 500),
         "created_ms": now_ms(),
     }
-    save("patient_assessments", new_id("PA"), rec)
-    add_event(e, f"Patient assessed: {rec['condition']}", g.user["name"])
+    paid = new_id("PA")
+    save("patient_assessments", paid, rec)
+    e["last_assessment_id"] = paid
+    e["last_assessment_condition"] = rec["condition"]
+    e["last_assessment_complaint"] = rec["complaint"]
+    add_event(e, f"Patient assessed: {rec['condition']} ({rec['complaint'][:80]})", g.user["name"])
     save_emergency(e)
+    notify(e["reporter_uid"], "assessment", "Patient assessment recorded", f"Crew assessed patient: {rec['condition']}.", eid)
+    if e.get("hospital_uid"):
+        notify(e["hospital_uid"], "assessment", "Assessment ready", f"{eid}: {rec['condition']} — {rec['complaint'][:80]}", eid)
     return ok({"assessment": rec}, 201)
 
 
@@ -193,6 +200,7 @@ def send_handover(eid):
     save_emergency(e)
     log_system("handover_sent", g.uid, g.user["role"], eid, {"handover_id": hid, "hospital_uid": e["hospital_uid"]})
     notify(e["hospital_uid"], "handover", "Handover received", f"{eid}: review and accept or decline.", eid)
+    notify(e["reporter_uid"], "handover", "Handover sent to hospital", f"{e['hospital_name']} received your handover details.", eid)
     return ok({"handover_id": hid}, 201)
 
 
@@ -221,6 +229,7 @@ def respond_handover(hid):
         e.update(status="handed_over", handover_status="accepted", handed_over_ms=ts)
         add_event(e, f"{e['hospital_name']} accepted the patient", g.user["name"])
         notify(e["fleet_uid"], "handover_accepted", "Handover accepted", f"{e['hospital_name']} accepted {e['id']}.", e["id"])
+        notify(e["reporter_uid"], "handover_accepted", "Hospital accepted you", f"{e['hospital_name']} accepted your handover.", e["id"])
     else:
         e.update(hospital_uid=None, hospital_name=None, handover_id=None, handover_status="declined", handover_note=note)
         save("fleet_assignments", e["assignment_id"], {"hospital_uid": None, "updated_ms": ts})
@@ -248,6 +257,9 @@ def update_handover_status(hid):
     e["patient_status"] = patient_status
     add_event(e, f"Hospital status: {patient_status.replace('_', ' ')}" + (f" ({note})" if note else ""), g.user["name"])
     save_emergency(e)
+    notify(e["reporter_uid"], "hospital_status", "Hospital status update", f"{e['id']}: {patient_status.replace('_', ' ')}", e["id"])
+    if e.get("fleet_uid"):
+        notify(e["fleet_uid"], "hospital_status", "Hospital status update", f"{e['id']}: {patient_status.replace('_', ' ')}", e["id"])
     log_system("handover_patient_status", g.uid, "hospital", e["id"], {"patient_status": patient_status})
     return ok({"patient_status": patient_status})
 
