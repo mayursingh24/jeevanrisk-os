@@ -295,6 +295,35 @@ def destination(eid):
     return ok({"emergency": e})
 
 
+@bp.post("/emergencies/<eid>/drop-patient")
+@require_auth("fleet", "admin")
+def drop_patient(eid):
+    """Ambulance confirms physical arrival at hospital ER and drops the patient, freeing the vehicle."""
+    e = get_emergency(eid)
+    if g.user["role"] == "fleet" and e.get("fleet_uid") != g.uid:
+        raise ApiError("This call is not assigned to you", 403)
+    if e.get("handover_status") != "accepted" and e.get("status") != "handed_over":
+        raise ApiError("Hospital must accept handover before marking drop complete", 409)
+    ts = now_ms()
+    e.update(
+        fleet_dropped=True,
+        fleet_dropped_ms=ts,
+        assignment_status="COMPLETED",
+        patient_status=e.get("patient_status") or "ARRIVED_AT_ER",
+    )
+    if e.get("assignment_id"):
+        save("fleet_assignments", e["assignment_id"], {"status": "COMPLETED", "updated_ms": ts})
+    if e.get("fleet_uid"):
+        save("ambulances", e["fleet_uid"], {"status": "AVAILABLE", "active_assignment": None})
+    add_event(e, f"{e.get('fleet_callsign') or 'Ambulance'} arrived at {e.get('hospital_name') or 'hospital'} and dropped patient — trip completed", g.user["name"])
+    save_emergency(e)
+    if e.get("hospital_uid"):
+        notify(e["hospital_uid"], "patient_arrived", "Patient arrived at ER door", f"{e.get('fleet_callsign') or 'Ambulance'} dropped {e['id']} at your ER.", eid)
+    notify(e["reporter_uid"], "patient_arrived", "Arrived at hospital", f"You have been dropped at {e.get('hospital_name') or 'the hospital'}.", eid)
+    log_system("patient_dropped", g.uid, g.user["role"], eid, {"hospital_uid": e.get("hospital_uid")})
+    return ok({"emergency": e})
+
+
 @bp.post("/emergencies/<eid>/advance")
 @require_auth("admin", "fleet")
 def advance(eid):

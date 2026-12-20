@@ -3,7 +3,7 @@ import { locationPicker } from "../geo.js";
 import { getCurrentPosition, gpsState, onGpsUpdate, syncRoleGps } from "../gps.js";
 import { viewOnMapCard } from "../map.js";
 import { app } from "../state.js";
-import { data } from "../store.js";
+import { data, refreshNow } from "../store.js";
 import { act, ago, ASSIGN, compressImageFile, field, forget, h, keep, openDialog, run, runActionButton, switchControl } from "../ui.js";
 import { board, handoverSummary, isOpen } from "./board.js";
 
@@ -67,8 +67,8 @@ function dispatch() {
   const b = board({
     pick: (es) => {
       const mine = es.filter((e) => e.fleet_uid === app.user.uid && isOpen(e)
-        && e.status !== "handed_over"
-        && e.handover_status !== "accepted"
+        && !e.fleet_dropped
+        && e.assignment_status !== "COMPLETED"
         && e.assignment_status !== "TIMED_OUT"
         && !(e.dispatched_ms && (Date.now() - e.dispatched_ms >= TWO_HR_MS)));
       if (mine.length) return mine;
@@ -128,6 +128,20 @@ export function lifecycle(e) {
       timeoutText ? h("span", { class: "tag " + (leftMin <= 15 ? "warn" : "") }, timeoutText) : null),
     h("div", { class: "row", style: "flex-wrap:wrap;gap:6px" }, Object.entries(ASSIGN).map(([k, l]) => h("span", { class: "tag " + (k === cur ? "good" : "") }, l))));
   const btns = [];
+  if (e.handover_status === "accepted" && !e.fleet_dropped) {
+    sec.append(
+      h("p", { class: "small", style: "margin:10px 0 8px" }, h("span", { class: "tag good" }, "Heading to Hospital"), ` ${e.hospital_name || "Hospital"} accepted handover. Follow the route above and tap below when you drop the patient.`),
+      act("Arrived at Hospital & Drop Patient", "primary", async () => {
+        const r = await api(`/emergencies/${e.id}/drop-patient`, { method: "POST", body: {} });
+        if (app.profile) {
+          app.profile.status = "AVAILABLE";
+          app.profile.active_assignment = null;
+        }
+        await refreshNow();
+        return r;
+      }, "Drop completed! You are now free and order moved to History."));
+    return sec;
+  }
   if (cur === "PATIENT_PICKED_UP" && e.handover_status !== "accepted") {
     const nextHint = !e.last_assessment_id
       ? "Next: Save Quick Assessment below"

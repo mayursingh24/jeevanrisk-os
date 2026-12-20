@@ -412,6 +412,11 @@ def test_discharge_receipt_charges_discount_and_subsidy(env):
     ho = call(c, "post", f"/api/emergencies/{eid}/handover", H("amb"), expect=201)["handover_id"]
     call(c, "post", f"/api/handovers/{ho}/respond", H("hosp"), {"action": "accept"}, 200)
 
+    # Ambulance confirms physical drop at ER door -> frees ambulance and records arrival
+    dropped = call(c, "post", f"/api/emergencies/{eid}/drop-patient", H("amb"), {}, 200)["emergency"]
+    assert dropped["fleet_dropped"] is True and dropped["assignment_status"] == "COMPLETED"
+    assert call(c, "get", "/api/me", H("amb"), expect=200)["profile"]["status"] == "AVAILABLE"
+
     res = call(c, "post", f"/api/handovers/{ho}/status", H("hosp"), {
         "patient_status": "DISCHARGED",
         "receipt": {

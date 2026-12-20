@@ -2,6 +2,7 @@
 import { app } from "../state.js";
 import { data } from "../store.js";
 import { mapBlock } from "../map.js";
+import { openReceiptDialog } from "../receipt.js";
 import { h, STATUS, ASSIGN, sevBadge, tracker, ago, clock, telLink, activitiesCard } from "../ui.js";
 
 export const isOpen = (e) => !["completed", "cancelled"].includes(e.status);
@@ -25,7 +26,7 @@ export function board({ pick, empty, actions }) {
     h("div", { class: "row small", style: "margin-top:.25rem" },
       h("span", { class: "tag" }, STATUS[e.status] || e.status),
       app.user?.role === "hospital" && e.hospital_uid === app.user.uid ? h("span", { class: "tag good" }, "Accepted") : null,
-      app.user?.role === "fleet" && (e.status === "handed_over" || e.handover_status === "accepted") && e.fleet_uid === app.user.uid ? h("span", { class: "tag good" }, "Completed") : null,
+      app.user?.role === "fleet" && (e.fleet_dropped || e.assignment_status === "COMPLETED") && e.fleet_uid === app.user.uid ? h("span", { class: "tag good" }, "Completed") : null,
       app.user?.role === "fleet" && (e.fleet_cancellations || []).some((c) => c.uid === app.user.uid) && e.fleet_uid !== app.user.uid ? h("span", { class: "tag warn" }, "Cancelled by you") : null,
       h("span", { class: "muted" }, ago(e.created_ms))));
   }
@@ -34,7 +35,8 @@ export function board({ pick, empty, actions }) {
     return (
       e.hospital_lat != null &&
       e.hospital_lng != null &&
-      (["PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL"].includes(e.assignment_status) || e.status === "transporting")
+      !e.fleet_dropped &&
+      (["PATIENT_PICKED_UP", "EN_ROUTE_TO_HOSPITAL"].includes(e.assignment_status) || e.status === "transporting" || e.status === "handed_over")
     );
   }
 
@@ -113,6 +115,7 @@ export function board({ pick, empty, actions }) {
       shown.assess === cur.last_assessment_id &&
       shown.pstat === cur.patient_status &&
       shown.receipt === cur.receipt?.issued_ms &&
+      shown.dropped === Boolean(cur.fleet_dropped) &&
       shown.cancels === (cur.fleet_cancellations?.length || 0) &&
       shown.mapCard;
 
@@ -141,6 +144,7 @@ export function board({ pick, empty, actions }) {
       assess: cur.last_assessment_id,
       pstat: cur.patient_status,
       receipt: cur.receipt?.issued_ms,
+      dropped: Boolean(cur.fleet_dropped),
       cancels: cur.fleet_cancellations?.length || 0,
       mapCard,
       trackerSlot,
@@ -179,6 +183,12 @@ function receiptCard(e) {
         h("span", { class: "small muted num" }, `${r.receipt_no} · ${clock(r.issued_ms)}`)),
       h("div", { class: "row" },
         h("span", { class: "tag " + (r.payment_status === "Paid" || r.payment_status === "Waived" ? "good" : "warn") }, r.payment_status || "Paid"),
+        app.user?.role === "hospital" && e.hospital_uid === app.user.uid && e.handover_id
+          ? h("button", {
+            type: "button",
+            class: "btn sm no-print",
+            onclick: () => openReceiptDialog({ id: e.handover_id }, e, { completeDischarge: false }),
+          }, "Edit Receipt") : null,
         h("button", { type: "button", class: "btn sm no-print", onclick: () => window.print() }, "Print / PDF"))),
     h("p", { class: "small muted", style: "margin:6px 0 10px" },
       [r.hospital_name || e.hospital_name, r.patient_name ? `Patient: ${r.patient_name}` : null, `Ref: ${e.id}`].filter(Boolean).join(" · ")),
