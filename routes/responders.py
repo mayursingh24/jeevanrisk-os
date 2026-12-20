@@ -152,6 +152,23 @@ def update_fleet():
         save("users", g.uid, {"photo_url": upd["driver_photo"], "updated_ms": now_ms()})
     if "vehicle_type" in b:
         upd["vehicle_type"] = choice(b, "vehicle_type", VEHICLE_TYPES)
+    if "ambulance_type" in b:
+        atype = choice(b, "ambulance_type", ("private", "tie_up", "govt"))
+        upd["ambulance_type"] = atype
+        if atype != "tie_up":
+            upd["partner_hospital_uid"] = ""
+            upd["partner_hospital_name"] = ""
+    if "partner_hospital_uid" in b and upd.get("ambulance_type", f.get("ambulance_type", "private")) == "tie_up":
+        ph_uid = text(b, "partner_hospital_uid", 120)
+        if ph_uid:
+            ph = doc("hospitals", ph_uid)
+            if not ph:
+                raise ApiError("Selected partner hospital not found", 404)
+            upd["partner_hospital_uid"] = ph_uid
+            upd["partner_hospital_name"] = ph.get("name") or ""
+        else:
+            upd["partner_hospital_uid"] = ""
+            upd["partner_hospital_name"] = ""
     save("ambulances", g.uid, upd)
     # Sync live ambulance GPS, callsign, driver name & photo onto its active emergency if assigned
     if f.get("active_assignment") and any(k in upd for k in ("lat", "callsign", "plate", "driver_name", "driver_photo")):

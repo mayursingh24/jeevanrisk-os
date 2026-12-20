@@ -56,10 +56,14 @@ function dispatch() {
   });
   if (isBusy) sw.input.disabled = true;
 
-  const dutyBar = h("div", { class: "panel row", style: "justify-content:space-between" },
-    h("div", { class: "row" },
+  const ambTypeLabel = p.ambulance_type === "tie_up"
+    ? `Tie-Up${p.partner_hospital_name ? " · " + p.partner_hospital_name : ""}`
+    : (p.ambulance_type === "govt" ? "Govt 108/112" : "Private");
+  const dutyBar = h("div", { class: "panel row", style: "justify-content:space-between;flex-wrap:wrap;gap:8px" },
+    h("div", { class: "row", style: "flex-wrap:wrap;gap:6px" },
       h("label", { class: "toggle", for: "fleet-duty-toggle" }, sw.el, h("strong", {}, `${p.callsign || "Vehicle"} On Duty`)),
-      h("span", { class: "tag" }, p.plate || "")),
+      h("span", { class: "tag" }, p.plate || ""),
+      h("span", { class: "tag " + (p.ambulance_type === "tie_up" ? "good" : "") }, ambTypeLabel)),
     dutyText);
 
   const THREE_MIN_MS = 3 * 60 * 1000;
@@ -135,9 +139,19 @@ export function lifecycle(e) {
         type: "button",
         class: "btn primary",
         onclick: () => {
-          const fare = h("input", { type: "number", min: 0, max: 10000000, step: "0.01", placeholder: "e.g. 1200 (0 if free)" });
-          const payer = h("select", {},
-            ["Hospital (On Bill)", "Patient (Direct)", "Free / Govt Scheme"].map((v) => h("option", { value: v }, v)));
+          const defPayer = app.profile?.ambulance_type === "tie_up"
+            ? "Hospital (On Bill)"
+            : (app.profile?.ambulance_type === "govt" ? "Free / Govt Scheme" : "Patient (Direct)");
+          const fare = h("input", {
+            type: "number",
+            min: 0,
+            max: 10000000,
+            step: "0.01",
+            value: app.profile?.ambulance_type === "govt" ? "0" : "",
+            placeholder: "e.g. 1200 (0 if free)",
+          });
+          const payer = h("select", { value: defPayer },
+            ["Patient (Direct)", "Hospital (On Bill)", "Free / Govt Scheme"].map((v) => h("option", { value: v }, v)));
           const note = h("input", { type: "text", maxlength: 200, placeholder: "Optional note (e.g. UPI paid / toll included)" });
           const err = h("p", { class: "error", role: "alert" });
           let closeDlg = () => {};
@@ -451,6 +465,25 @@ function vehicle() {
     },
   });
   const type = h("select", { value: p.vehicle_type }, Object.entries(app.meta.vehicleTypes).map(([k, v]) => h("option", { value: k }, v)));
+  const ambType = h("select", { value: p.ambulance_type || "private" }, [
+    ["private", "Private / Independent"],
+    ["tie_up", "Hospital Tie-Up"],
+    ["govt", "Govt 108 / 112 (Free)"],
+  ].map(([k, v]) => h("option", { value: k }, v)));
+  const partnerHosp = h("select", { value: p.partner_hospital_uid || "" },
+    h("option", { value: "" }, "Select partner hospital..."));
+  const partnerWrap = h("div", { style: (p.ambulance_type === "tie_up" ? "" : "display:none") },
+    field("Partner Hospital (Tie-Up)", partnerHosp));
+  ambType.addEventListener("change", () => {
+    partnerWrap.style.display = ambType.value === "tie_up" ? "" : "none";
+  });
+  api("/hospitals").then((res) => {
+    const hs = (res?.hospitals || []).filter((x) => x.uid && x.name);
+    partnerHosp.replaceChildren(
+      h("option", { value: "" }, "Select partner hospital..."),
+      ...hs.map((x) => h("option", { value: x.uid, selected: x.uid === (p.partner_hospital_uid || "") }, x.name)),
+    );
+  }).catch(() => {});
   const isBusy = Boolean(p.active_assignment);
   const avail = h("input", { type: "checkbox", checked: p.status === "AVAILABLE", disabled: isBusy });
   const gpsStatus = h("p", { class: "hint" }, gpsState.active
@@ -463,7 +496,15 @@ function vehicle() {
       class: "panel",
       onsubmit: async (ev) => {
         ev.preventDefault();
-        const body = { callsign: callsign.value, plate: plate.value, driver_name: driver.value, driver_photo: driverPhoto, vehicle_type: type.value };
+        const body = {
+          callsign: callsign.value,
+          plate: plate.value,
+          driver_name: driver.value,
+          driver_photo: driverPhoto,
+          vehicle_type: type.value,
+          ambulance_type: ambType.value,
+          partner_hospital_uid: ambType.value === "tie_up" ? partnerHosp.value : "",
+        };
         if (!avail.disabled) body.status = avail.checked ? "AVAILABLE" : "OFFLINE";
         const pos = loc.get();
         if (pos) Object.assign(body, pos);
@@ -492,7 +533,8 @@ function vehicle() {
             photoPreview.replaceChildren((driver.value || p.callsign || "D").slice(0, 2).toUpperCase());
           },
         }, "Remove"))),
-    h("div", { class: "grid2" }, field("Callsign", callsign), field("Number plate", plate), field("Driver name", driver), field("Vehicle type", type)),
+    h("div", { class: "grid2" }, field("Callsign", callsign), field("Number plate", plate), field("Driver name", driver), field("Vehicle type", type), field("Ambulance model", ambType)),
+    partnerWrap,
     loc.el,
     gpsStatus,
     h("p", { class: "hint" }, p.location_ms ? `Location last saved ${ago(p.location_ms)}. Update it so dispatchers see a correct estimate.` : "No location saved yet."),

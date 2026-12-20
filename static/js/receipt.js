@@ -8,7 +8,9 @@ export function openReceiptDialog(ho, e, { completeDischarge = true } = {}) {
   const valFor = (key) => {
     const it = (prev.items || []).find((x) => x.key === key);
     if (it) return String(it.amount);
-    if (key === "ambulance_charge" && ambBill && ambBill.amount > 0) return String(ambBill.amount);
+    if (key === "ambulance_charge" && ambBill && ambBill.amount > 0 && ambBill.payer === "Hospital (On Bill)") {
+      return String(ambBill.amount);
+    }
     return "";
   };
   const numIn = (val, ph = "0") => h("input", { type: "number", min: 0, max: 10000000, step: "0.01", value: val, placeholder: ph });
@@ -90,8 +92,12 @@ export function openReceiptDialog(ho, e, { completeDischarge = true } = {}) {
       closeDlg = close;
       return h("form", { onsubmit: saveBtn.execute },
         ambBill ? h("div", { class: "banner", style: "margin-bottom:12px" },
-          h("strong", {}, "Ambulance fare reported: "),
-          `₹${Number(ambBill.amount || 0).toLocaleString("en-IN")} · ${ambBill.payer || "Hospital (On Bill)"}` + (ambBill.note ? ` (${ambBill.note})` : "")) : null,
+          ambBill.payer === "Patient (Direct)"
+            ? [h("strong", {}, "Private ambulance (already paid directly): "), `₹${Number(ambBill.amount || 0).toLocaleString("en-IN")} paid directly to driver — not auto-added to avoid double charge.`]
+            : ambBill.payer === "Free / Govt Scheme"
+              ? [h("strong", {}, "Govt / Free ambulance: "), "₹0 — subsidized service, not billed."]
+              : [h("strong", {}, "Tie-up / On-Bill ambulance fare: "), `₹${Number(ambBill.amount || 0).toLocaleString("en-IN")} auto-added to hospital bill.`],
+          ambBill.note ? ` (${ambBill.note})` : "") : null,
         h("div", { class: "grid2" },
           field("Ambulance / Transport (₹)", f.ambulance_charge),
           field("ER / Consultation (₹)", f.er_charge),
