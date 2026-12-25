@@ -52,6 +52,7 @@ export function renderLogin(initialMode = "in", onBack = null) {
     h("div", { style: "margin-bottom:1.1rem" }, tabs.el),
     h("form", { onsubmit: go }, field("Email", email), field("Password", pass), err, submit),
     forgotWrap,
+    h("div", { class: "auth-divider" }, "or"),
     google,
     h("p", { class: "hint", style: "margin-top:1rem" }, "In immediate danger, call 112 first."));
   return h("div", { class: "authwrap" }, box);

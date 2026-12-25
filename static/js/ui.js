@@ -19,9 +19,21 @@ export function h(tag, attrs, ...kids) {
 }
 
 export function toast(msg, kind = "") {
-  const t = h("div", { class: "toast " + kind }, msg);
+  const t = h("div", {
+    class: "toast " + kind,
+    role: kind === "error" ? "alert" : "status",
+    title: "Click to dismiss",
+  }, msg);
+  let removed = false;
+  const dismiss = () => {
+    if (removed) return;
+    removed = true;
+    t.classList.add("leaving");
+    setTimeout(() => t.remove(), 200);
+  };
+  t.addEventListener("click", dismiss);
   document.getElementById("toasts").append(t);
-  setTimeout(() => t.remove(), kind === "error" ? 7000 : 3500);
+  setTimeout(dismiss, kind === "error" ? 7000 : 3500);
 }
 
 export async function run(btn, fn, okMsg, errEl) {
@@ -122,7 +134,11 @@ export function openDialog({ title, description = "", content, maxWidth, onClose
 
   overlay.append(card);
   document.body.append(overlay);
-  requestAnimationFrame(() => overlay.classList.add("open"));
+  requestAnimationFrame(() => {
+    overlay.classList.add("open");
+    const firstAction = card.querySelector(".jr-dialog-actions button:last-child, .jr-dialog-close");
+    firstAction?.focus?.();
+  });
   return { overlay, card, close };
 }
 
@@ -245,20 +261,39 @@ export function splitAccordion(items, defaultOpenId = null) {
   return wrap;
 }
 
-// Action button with clean loading state
-export function runActionButton({ label, type = "button", cls = "primary", fn, okMsg, errEl }) {
-  const b = h("button", { type, class: "btn " + cls }, label);
+// Action button with clean loading & optional stepped progress state
+export function runActionButton({ label, type = "button", cls = "primary", fn, okMsg, errEl, steps = null }) {
+  const b = h("button", { type, class: "btn run-btn " + cls }, label);
 
   async function execute(ev) {
     if (type === "submit") ev.preventDefault();
     if (b.disabled) return;
     b.disabled = true;
-    b.textContent = "Working...";
+    b.classList.add("running");
     if (errEl) errEl.textContent = "";
+
+    let stepTimer = null;
+    if (Array.isArray(steps) && steps.length) {
+      let i = 0;
+      const showStep = () => {
+        b.replaceChildren(h("span", { class: "step-pill" },
+          h("span", { class: "step-dot", "aria-hidden": "true" }),
+          steps[i].label + "..."));
+      };
+      showStep();
+      stepTimer = setInterval(() => {
+        if (i < steps.length - 1) {
+          i += 1;
+          showStep();
+        }
+      }, 950);
+    } else {
+      b.textContent = "Working...";
+    }
 
     try {
       const r = await fn(ev);
-      if (okMsg) toast(okMsg);
+      if (okMsg) toast(okMsg, "ok");
       if (r !== false) window.dispatchEvent(new CustomEvent("jr:sync"));
       return r === undefined ? true : r;
     } catch (e) {
@@ -266,6 +301,8 @@ export function runActionButton({ label, type = "button", cls = "primary", fn, o
       else toast(e.message || "Something went wrong", "error");
       return null;
     } finally {
+      if (stepTimer) clearInterval(stepTimer);
+      b.classList.remove("running");
       b.disabled = false;
       b.textContent = label;
     }

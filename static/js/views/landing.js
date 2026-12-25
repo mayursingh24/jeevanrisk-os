@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { createHero3D } from "../hero3d.js";
 import { app } from "../state.js";
-import { field, h, run, svgIcon } from "../ui.js";
+import { h, run, svgIcon } from "../ui.js";
 
 function animatedBeamNetwork() {
   const mkNode = (iconPath, label, cls = "") => h("div", { class: "jr-beam-col" },
@@ -61,27 +61,70 @@ function animatedBeamNetwork() {
 }
 
 export function renderLanding(onAuthOpen) {
-  const q = h("input", { type: "text", maxlength: 500, placeholder: "Ask about 112 or first-aid steps" });
+  const q = h("input", {
+    type: "text",
+    maxlength: 500,
+    placeholder: "e.g., How to stop heavy bleeding while waiting for 112?",
+    "aria-label": "Emergency guidance question",
+  });
   const out = h("div", {});
-  const err = h("p", { class: "error", role: "alert" });
-  const askBtn = h("button", { type: "submit", class: "btn primary" }, "Ask");
+  const err = h("p", { class: "error", role: "alert", style: "margin:0" });
+  const askBtn = h("button", { type: "submit", class: "btn primary" }, "Ask guidance");
+
+  const themeIcon = h("span", { style: "display:inline-flex" });
+  const syncThemeIcon = () => {
+    const isDark = document.documentElement.dataset.theme === "dark";
+    themeIcon.replaceChildren(svgIcon(
+      isDark
+        ? "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"
+        : "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z",
+      16,
+    ));
+    themeBtn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+  };
+  const themeBtn = h("button", {
+    type: "button",
+    class: "btn ghost sm",
+    onclick: () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem("jr_theme", next);
+      syncThemeIcon();
+    },
+  }, themeIcon);
+  syncThemeIcon();
 
   async function ask(ev) {
-    ev.preventDefault();
-    if (!q.value.trim()) return;
+    ev?.preventDefault?.();
+    if (!q.value.trim()) {
+      err.textContent = "Enter a first-aid or 112 process question first.";
+      q.focus();
+      return;
+    }
+    const prevLabel = askBtn.textContent;
+    askBtn.textContent = "Checking...";
     const r = await run(askBtn, () => api("/ai/assistant", { method: "POST", body: { question: q.value.trim() } }), null, err);
+    askBtn.textContent = prevLabel;
     if (r) {
-      out.replaceChildren(h("div", { class: "panel mt-12" },
+      out.replaceChildren(h("div", { class: "guidance-answer" },
         h("p", {}, r.answer),
         h("p", { class: "hint" }, r.notice)));
     }
   }
+
+  const quickPrompts = [
+    "Heavy bleeding steps",
+    "Adult CPR basics",
+    "Choking first aid",
+    "How 112 dispatch works",
+  ];
 
   return h("div", { class: "landing" },
     h("div", { class: "landing-frame" },
       h("header", { class: "landing-head" },
         h("div", { class: "brand" }, "Jeevan", h("b", {}, "Risk")),
         h("div", { class: "row" },
+          themeBtn,
           h("a", {
             href: "#signin",
             class: "btn ghost sm",
@@ -111,9 +154,26 @@ export function renderLanding(onAuthOpen) {
         ].map(([title, desc]) => h("div", { class: "role-item" },
           h("h3", {}, title),
           h("p", {}, desc))))),
-    app.cfg?.aiEnabled ? h("section", { class: "panel" },
-      h("h2", {}, "Emergency Guidance"),
-      h("p", { class: "muted small" }, "General first-aid and 112 process guidance only."),
-      h("form", { onsubmit: ask }, field("Question", q), err, askBtn),
-      out) : null);
+    app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card" },
+      h("div", { class: "guidance-head" },
+        h("div", {},
+          h("h2", {}, "Emergency Guidance"),
+          h("p", { class: "muted small" }, "General first-aid and 112 process guidance only. Always call 112 in immediate danger.")),
+        h("span", { class: "tag" }, "AI Assistant")),
+      h("div", { class: "guidance-chips", "aria-label": "Quick questions" },
+        quickPrompts.map((prompt) => h("button", {
+          type: "button",
+          class: "guidance-chip",
+          onclick: () => {
+            q.value = prompt;
+            err.textContent = "";
+            ask();
+          },
+        }, prompt))),
+      h("form", { class: "guidance-form", onsubmit: ask }, q, askBtn),
+      err,
+      out) : null,
+    h("footer", { class: "landing-footer" },
+      h("span", {}, "JeevanRisk OS — Emergency response & hospital coordination."),
+      h("span", {}, "For immediate life-threatening emergencies, dial 112 first.")));
 }

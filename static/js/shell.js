@@ -66,6 +66,7 @@ const NAV_ICONS = {
   notifications: "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0",
   profile: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
   theme: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z",
+  sun: "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
 };
 
 export function renderShell() {
@@ -123,19 +124,28 @@ export function renderShell() {
   h("span", { class: "dock-icon" }, svgIcon(NAV_ICONS[v.key] || NAV_ICONS.overview, 20)),
   h("span", { class: "nav-label" }, v.title))));
 
+  const themeIcon = h("span", { class: "dock-icon" });
+  const themeLabel = h("span", { class: "nav-label" });
+  const themeDockLabel = h("span", { class: "dock-label" });
+  const syncThemeBtn = () => {
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const text = isDark ? "Light mode" : "Dark mode";
+    themeIcon.replaceChildren(svgIcon(isDark ? NAV_ICONS.sun : NAV_ICONS.theme, 20));
+    themeLabel.textContent = text;
+    themeDockLabel.textContent = isDark ? "Light" : "Dark";
+    themeBtn.setAttribute("aria-label", text);
+  };
   const themeBtn = h("button", {
     type: "button",
     class: "dock-theme-btn",
-    "aria-label": "Toggle theme",
     onclick: () => {
       const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       document.documentElement.dataset.theme = next;
       localStorage.setItem("jr_theme", next);
+      syncThemeBtn();
     },
-  },
-  h("span", { class: "dock-label" }, "Theme"),
-  h("span", { class: "dock-icon" }, svgIcon(NAV_ICONS.theme, 20)),
-  h("span", { class: "nav-label" }, "Theme"));
+  }, themeDockLabel, themeIcon, themeLabel);
+  syncThemeBtn();
   nav.append(themeBtn);
 
   // Subtle Apple-style proximity magnification on mobile dock
@@ -246,14 +256,41 @@ export function renderShell() {
       })),
     }));
   }
-  function toggleBell() { panel.hidden = !panel.hidden; if (!panel.hidden) drawPanel(); }
+  function toggleBell() {
+    panel.hidden = !panel.hidden;
+    bellBtn.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) drawPanel();
+  }
+  const onDocClick = (ev) => {
+    if (!panel.hidden && !bellwrap.contains(ev.target)) {
+      panel.hidden = true;
+      bellBtn.setAttribute("aria-expanded", "false");
+    }
+  };
+  const onDocKey = (ev) => {
+    if (ev.key === "Escape" && !panel.hidden) {
+      panel.hidden = true;
+      bellBtn.setAttribute("aria-expanded", "false");
+      bellBtn.focus();
+    }
+  };
+  document.addEventListener("click", onDocClick);
+  document.addEventListener("keydown", onDocKey);
 
   startWatching(app.user.role, app.user.uid);
   syncRoleGps();
   offChange = onChange(() => { drawBell(); syncRoleGps(); active?.update?.(); });
   setTimeout(() => { seeded = true; }, 2000);
   const tick = setInterval(() => active?.update?.(), 5000);
-  app.teardown = () => { offChange?.(); clearInterval(tick); stopAllGps(); active?.destroy?.(); };
+  app.teardown = () => {
+    offChange?.();
+    clearInterval(tick);
+    document.removeEventListener("click", onDocClick);
+    document.removeEventListener("keydown", onDocKey);
+    window.removeEventListener("resize", syncNavPill);
+    stopAllGps();
+    active?.destroy?.();
+  };
 
   const side = h("aside", { class: "side" },
     h("div", { class: "brand" }, "Jeevan", h("b", {}, "Risk"), " OS"),
@@ -263,8 +300,9 @@ export function renderShell() {
       h("div", {}, ROLE_NAME[app.user.role]),
       h("button", { type: "button", class: "btn sm", onclick: () => { offChange?.(); logout(); } }, "Sign out")));
 
+  const bellwrap = h("div", { class: "bellwrap" }, bellBtn, panel);
   const shell = h("div", { class: "shell" }, side, h("div", {}, main));
-  main.append(h("div", { class: "topbar" }, title, h("div", { class: "bellwrap" }, bellBtn, panel)), body);
+  main.append(h("div", { class: "topbar" }, title, bellwrap), body);
   go(views[0].key);
   drawBell();
   return shell;
