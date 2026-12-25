@@ -63,23 +63,6 @@ const DISPATCH_STAGES = [
   },
 ];
 
-const MATCHING_WEIGHTS = [
-  { label: "Road distance (up to 30 km)", pts: 30, lead: true },
-  { label: "Required specialty match", pts: 25, lead: false },
-  { label: "Available beds & ICU capacity", pts: 15, lead: false },
-  { label: "Capability level & trauma facilities", pts: 15, lead: false },
-  { label: "ER status (open vs busy)", pts: 10, lead: false },
-  { label: "Recently updated (under 60 min)", pts: 5, lead: false },
-];
-
-const SYSTEM_GUARANTEES = [
-  { key: "Exclusions", detail: "Zero beds, diverting ER, or not accepting are filtered out with reasons" },
-  { key: "Firestore rules", detail: "Client writes disabled on all 12 collections — Flask server validates all updates" },
-  { key: "Live GPS sync", detail: "Reporter and ambulance positions stream onto one shared map view" },
-  { key: "Hospital privacy", detail: "Destination pin stays hidden until patient pickup is confirmed" },
-  { key: "Race safety", detail: "First eligible ambulance to accept locks the call; others update instantly" },
-];
-
 function animatedBeamNetwork() {
   const mkNode = (iconPath, label, cls = "") => h("div", { class: "jr-beam-col" },
     h("div", { class: "jr-beam-node " + cls, title: label }, svgIcon(iconPath, cls.includes("hub") ? 24 : 18)),
@@ -140,11 +123,21 @@ function animatedBeamNetwork() {
 function dispatchWorkflowSection() {
   let activeIdx = 0;
   const stageBtns = [];
-  const stageDetail = h("div", { class: "flow-detail" });
+  const progressFill = h("div", { class: "flow-progress-fill" });
+  const stageDetail = h("div", { class: "flow-detail", role: "tabpanel" });
 
-  function renderDetail() {
+  function selectStage(idx, focusTab = false) {
+    activeIdx = (idx + DISPATCH_STAGES.length) % DISPATCH_STAGES.length;
     const s = DISPATCH_STAGES[activeIdx];
-    stageBtns.forEach((b, i) => b.setAttribute("aria-selected", String(i === activeIdx)));
+    stageBtns.forEach((b, i) => {
+      const active = i === activeIdx;
+      b.setAttribute("aria-selected", String(active));
+      b.setAttribute("tabindex", active ? "0" : "-1");
+      b.classList.toggle("is-past", i < activeIdx);
+    });
+    if (focusTab) stageBtns[activeIdx].focus();
+    const pct = (activeIdx / (DISPATCH_STAGES.length - 1)) * 100;
+    progressFill.style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
     stageDetail.replaceChildren(
       h("div", { class: "flow-detail-top" },
         h("h3", {}, `${activeIdx + 1}. ${s.label}`),
@@ -161,9 +154,13 @@ function dispatchWorkflowSection() {
       role: "tab",
       class: "flow-step-btn",
       "aria-selected": String(i === activeIdx),
-      onclick: () => {
-        activeIdx = i;
-        renderDetail();
+      tabindex: i === activeIdx ? "0" : "-1",
+      onclick: () => selectStage(i),
+      onkeydown: (ev) => {
+        if (ev.key === "ArrowRight") { ev.preventDefault(); selectStage(i + 1, true); }
+        else if (ev.key === "ArrowLeft") { ev.preventDefault(); selectStage(i - 1, true); }
+        else if (ev.key === "Home") { ev.preventDefault(); selectStage(0, true); }
+        else if (ev.key === "End") { ev.preventDefault(); selectStage(DISPATCH_STAGES.length - 1, true); }
       },
     },
     h("span", { class: "flow-step-num num" }, String(i + 1)),
@@ -171,40 +168,15 @@ function dispatchWorkflowSection() {
     stageBtns.push(btn);
   });
 
-  renderDetail();
+  selectStage(0);
   return h("section", { class: "landing-section", id: "workflow" },
     h("div", { class: "section-head" },
       h("h2", {}, "How a 112 dispatch unfolds"),
       h("p", { class: "muted" }, "Every emergency follows six tracked stages visible in real time to the roles involved.")),
     h("div", { class: "panel flow-card" },
+      h("div", { class: "flow-progress-track", "aria-hidden": "true" }, progressFill),
       h("div", { class: "flow-steps", role: "tablist", "aria-label": "Dispatch stages" }, stageBtns),
       stageDetail));
-}
-
-function matchingEngineSection() {
-  return h("section", { class: "landing-section", id: "matching" },
-    h("div", { class: "section-head" },
-      h("h2", {}, "Transparent 100-point hospital matching"),
-      h("p", { class: "muted" }, "No black-box routing. Every hospital score comes from weighted real-time criteria, and excluded hospitals list why.")),
-    h("div", { class: "spec-split" },
-      h("div", { class: "panel" },
-        h("h3", {}, "Score breakdown"),
-        h("div", { class: "weight-list" },
-          MATCHING_WEIGHTS.map((w) => h("div", { class: "weight-row" },
-            h("div", { class: "weight-meta" },
-              h("span", {}, w.label),
-              h("strong", { class: "num" }, `${w.pts} pts`)),
-            h("div", { class: "weight-track", role: "presentation" },
-              h("div", {
-                class: "weight-fill" + (w.lead ? " lead" : ""),
-                style: `width:${(w.pts / 30) * 100}%`,
-              })))))),
-      h("div", { class: "panel" },
-        h("h3", {}, "Operational guarantees"),
-        h("div", { class: "state-chain" },
-          SYSTEM_GUARANTEES.map((g) => h("div", { class: "state-row" },
-            h("code", {}, g.key),
-            h("span", {}, g.detail)))))));
 }
 
 export function renderLanding(onAuthOpen) {
@@ -217,6 +189,7 @@ export function renderLanding(onAuthOpen) {
   const out = h("div", {});
   const err = h("p", { class: "error", role: "alert", style: "margin:0" });
   const askBtn = h("button", { type: "submit", class: "btn primary" }, "Ask guidance");
+  const promptBtns = [];
 
   const themeIcon = h("span", { style: "display:inline-flex" });
   const syncThemeIcon = () => {
@@ -283,7 +256,6 @@ export function renderLanding(onAuthOpen) {
         }, "Jeevan", h("b", {}, "Risk")),
         h("nav", { class: "landing-links", "aria-label": "Page sections" },
           h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),
-          h("a", { href: "#matching", onclick: jump("matching") }, "Matching"),
           h("a", { href: "#roles", onclick: jump("roles") }, "Roles"),
           app.cfg?.aiEnabled ? h("a", { href: "#guidance", onclick: jump("guidance") }, "Guidance") : null),
         h("div", { class: "row landing-nav-actions" },
@@ -312,7 +284,6 @@ export function renderLanding(onAuthOpen) {
 
       animatedBeamNetwork(),
       dispatchWorkflowSection(),
-      matchingEngineSection(),
 
       h("section", { class: "landing-section", id: "roles" },
         h("div", { class: "section-head" },
@@ -324,25 +295,39 @@ export function renderLanding(onAuthOpen) {
             h("h3", {}, title),
             h("p", {}, desc))))),
 
-      app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card", id: "guidance" },
+      app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card landing-section", id: "guidance" },
         h("div", { class: "guidance-head" },
           h("div", {},
             h("h2", {}, "Emergency Guidance"),
             h("p", { class: "muted small" }, "General first-aid and 112 process guidance only. Always call 112 in immediate danger.")),
           h("span", { class: "tag" }, "AI Assistant")),
         h("div", { class: "guidance-chips", "aria-label": "Quick questions" },
-          quickPrompts.map((prompt) => h("button", {
-            type: "button",
-            class: "guidance-chip",
-            onclick: () => {
-              q.value = prompt;
-              err.textContent = "";
-              ask();
-            },
-          }, prompt))),
+          quickPrompts.map((prompt) => {
+            const chip = h("button", {
+              type: "button",
+              class: "guidance-chip",
+              "aria-pressed": "false",
+              onclick: () => {
+                q.value = prompt;
+                err.textContent = "";
+                promptBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === chip)));
+                ask();
+              },
+            }, prompt);
+            promptBtns.push(chip);
+            return chip;
+          })),
         h("form", { class: "guidance-form", onsubmit: ask }, q, askBtn),
         err,
         out) : null,
+
+      h("section", { class: "panel landing-cta" },
+        h("div", { class: "landing-cta-copy" },
+          h("h2", {}, "Open the live dispatch board"),
+          h("p", { class: "muted" }, "Sign in to send an SOS, respond as an ambulance crew, or publish live hospital bed availability.")),
+        h("div", { class: "row landing-cta-actions" },
+          h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Sign in", svgIcon(ICONS.arrowRight, 16)),
+          h("button", { type: "button", class: "btn btn-lg", onclick: () => onAuthOpen("up") }, "Create Account"))),
 
       h("footer", { class: "landing-footer" },
         h("div", { class: "footer-brand" },
@@ -350,7 +335,7 @@ export function renderLanding(onAuthOpen) {
           h("span", { class: "muted" }, "Emergency response & hospital coordination.")),
         h("div", { class: "footer-meta" },
           h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),
-          h("a", { href: "#matching", onclick: jump("matching") }, "Matching"),
           h("a", { href: "#roles", onclick: jump("roles") }, "Roles"),
+          app.cfg?.aiEnabled ? h("a", { href: "#guidance", onclick: jump("guidance") }, "Guidance") : null,
           h("span", { class: "footer-112" }, "Dial 112 in immediate danger")))));
 }
