@@ -183,7 +183,7 @@ export function renderLanding(onAuthOpen) {
   const q = h("input", {
     type: "text",
     maxlength: 500,
-    placeholder: "e.g., How to stop heavy bleeding while waiting for 112?",
+    placeholder: "Ask a first-aid or 112 question",
     "aria-label": "Emergency guidance question",
   });
   const out = h("div", {});

@@ -756,6 +756,11 @@ fieldset { border: 0; padding: 0; margin: 0 0 16px; }
 }
 @media (max-width: 640px) {
   .hero-section { padding: 24px 0 32px; }
+  .hero-actions { flex-direction: column; align-items: stretch; }
+  .hero-actions .btn { width: 100%; }
+  .landing-nav-actions .btn.sm { min-height: 40px; }
+  .landing-nav-actions .icon-btn { width: 40px; }
+  .footer-meta a { min-height: 36px; display: inline-flex; align-items: center; padding: 4px 0; }
 }
 .hero-grid {
   display: grid;
@@ -1268,8 +1273,8 @@ fieldset { border: 0; padding: 0; margin: 0 0 16px; }
 .landing-cta-actions { flex-shrink: 0; gap: 10px; }
 @media (max-width: 640px) {
   .landing-cta { padding: 20px; }
-  .landing-cta-actions { width: 100%; }
-  .landing-cta-actions .btn { flex: 1; }
+  .landing-cta-actions { width: 100%; flex-direction: column; align-items: stretch; }
+  .landing-cta-actions .btn { width: 100%; }
 }
 
 .landing-footer {
