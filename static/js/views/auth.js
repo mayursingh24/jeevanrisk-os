@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { authMessage, logout, refreshToken, resetPassword, signInEmail, signInGoogle, signUpEmail } from "../firebase.js";
 import { locationPicker } from "../geo.js";
 import { initSpotlight, transitionPanelSwap } from "../motion.js";
+import { themeSwitcher } from "../theme.js";
 import { chips, field, fluidTabs, h, run, svgIcon } from "../ui.js";
 
 const AUTH_ICONS = {
@@ -42,24 +43,7 @@ function googleLogo() {
 }
 
 function makeThemeToggle() {
-  const icon = h("span", { style: "display:inline-flex" });
-  const btn = h("button", {
-    type: "button",
-    class: "btn ghost sm icon-btn",
-    onclick: () => {
-      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = next;
-      localStorage.setItem("jr_theme", next);
-      sync();
-    },
-  }, icon);
-  const sync = () => {
-    const isDark = document.documentElement.dataset.theme === "dark";
-    icon.replaceChildren(svgIcon(isDark ? AUTH_ICONS.sun : AUTH_ICONS.moon, 16));
-    btn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
-  };
-  sync();
-  return btn;
+  return themeSwitcher(true);
 }
 
 function asideRouteDiagram() {
@@ -76,9 +60,9 @@ function asideRouteDiagram() {
     <circle cx="180" cy="46" r="4.5" fill="#38BDF8"/>
     <circle cx="322" cy="46" r="14" fill="rgba(22,163,74,0.18)" stroke="rgba(34,197,94,0.55)" stroke-width="1.5"/>
     <path d="M 322 40 v 12 M 316 46 h 12" stroke="#4ADE80" stroke-width="2" stroke-linecap="round"/>
-    <text x="38" y="76" text-anchor="middle" fill="rgba(238,240,245,0.72)" font-size="11" font-family="ui-monospace,monospace">SOS</text>
-    <text x="180" y="76" text-anchor="middle" fill="rgba(238,240,245,0.72)" font-size="11" font-family="ui-monospace,monospace">UNIT</text>
-    <text x="322" y="76" text-anchor="middle" fill="rgba(238,240,245,0.72)" font-size="11" font-family="ui-monospace,monospace">ER BED</text>
+    <text x="38" y="76" text-anchor="middle" fill="currentColor" opacity="0.7" font-size="11" font-family="ui-monospace,monospace">SOS</text>
+    <text x="180" y="76" text-anchor="middle" fill="currentColor" opacity="0.7" font-size="11" font-family="ui-monospace,monospace">Unit</text>
+    <text x="322" y="76" text-anchor="middle" fill="currentColor" opacity="0.7" font-size="11" font-family="ui-monospace,monospace">ER bed</text>
   `;
   return h("div", { class: "auth-route-box" }, svg);
 }
@@ -197,7 +181,7 @@ export function renderLogin(initialMode = "in", onBack = null) {
     pwMeter);
 
   const forgotLink = passField.querySelector(".auth-forgot-link");
-  const submit = h("button", { type: "submit", class: "btn primary auth-submit btn-sheen" });
+  const submit = h("button", { type: "submit", class: "btn primary auth-submit" });
 
   function syncModeCopy(animate = false) {
     const isIn = mode === "in";

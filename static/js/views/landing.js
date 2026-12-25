@@ -9,6 +9,7 @@ import {
   transitionPanelSwap,
 } from "../motion.js";
 import { app } from "../state.js";
+import { themeSwitcher } from "../theme.js";
 import { h, run, svgIcon } from "../ui.js";
 
 const ICONS = {
@@ -136,13 +137,13 @@ function interactiveDispatchHub() {
     <defs>
       <linearGradient id="jrBeamGradSky" x1="0%" y1="0%" x2="100%" y2="0%">
         <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0"/>
-        <stop offset="50%" stop-color="#38BDF8" stop-opacity="1"/>
-        <stop offset="100%" stop-color="#EF4444" stop-opacity="0"/>
+        <stop offset="50%" stop-color="#0EA5E9" stop-opacity="0.9"/>
+        <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0"/>
       </linearGradient>
       <linearGradient id="jrBeamGradEr" x1="100%" y1="0%" x2="0%" y2="0%">
-        <stop offset="0%" stop-color="#10B981" stop-opacity="0"/>
-        <stop offset="50%" stop-color="#38BDF8" stop-opacity="1"/>
-        <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+        <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0"/>
+        <stop offset="50%" stop-color="#0EA5E9" stop-opacity="0.9"/>
+        <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0"/>
       </linearGradient>
     </defs>
     <path data-node="sos" class="jr-beam-base" d="M 92 42 Q 214 42 340 125"/>
@@ -239,18 +240,18 @@ function dispatchTimelineSection() {
       h("div", { class: "tl-console-bar" },
         h("div", { class: "tl-console-id num" },
           h("span", { class: "live-dot", "aria-hidden": "true" }),
-          `CASE JR-112 · STAGE ${s.code}/06`),
-        h("span", { class: "tl-status-pill" }, s.statusText)),
+          `Case JR-112`),
+        h("span", { class: "tl-status-pill num" }, `Stage ${s.code} of 06`)),
       h("div", { class: "tl-console-main" },
         h("div", { class: "tl-console-head" },
           h("h3", {}, s.label),
           h("span", { class: "tag" }, s.actor)),
         h("p", { class: "tl-console-summary" }, s.summary),
         h("div", { class: "tl-route-sim", "aria-label": `Dispatch progress ${ambPct}%` },
-          h("div", { class: "tl-route-labels num" },
-            h("span", { class: "tl-lbl-sos" }, "SOS 112"),
-            h("span", { class: "tl-lbl-amb" }, "AMBULANCE"),
-            h("span", { class: "tl-lbl-er" }, "ER BED")),
+          h("div", { class: "tl-route-labels" },
+            h("span", {}, "SOS 112"),
+            h("span", {}, "Ambulance"),
+            h("span", {}, "ER bed")),
           h("div", { class: "tl-route-track" },
             h("div", { class: "tl-route-fill", style: `transform:scaleX(${s.progress.toFixed(2)})` }),
             h("span", { class: "tl-route-pin pin-sos" }),
@@ -437,12 +438,11 @@ export function renderLanding(onAuthOpen) {
   ];
 
   const scrollBar = h("span", { class: "mp-scroll-bar", "aria-hidden": "true" });
-  const heroTitle = textEffectWords(h("h1", { class: "cmd-title" }), "Every second routed. Every bed confirmed.", 46);
-  const heroPrimaryBtn = h("button", { type: "button", class: "btn cmd-btn-primary btn-lg btn-sheen", onclick: () => onAuthOpen("in") },
+  const heroTitle = textEffectWords(h("h1", { class: "cmd-title" }), "Every second routed, every bed confirmed", 40);
+  const heroPrimaryBtn = h("button", { type: "button", class: "btn cmd-btn-primary btn-lg", onclick: () => onAuthOpen("in") },
     h("span", { class: "cmd-sos-dot", "aria-hidden": "true" }),
-    "Open SOS & Dispatch",
-    svgIcon(ICONS.arrowRight, 16));
-  attachMagnetic(heroPrimaryBtn, 5);
+    "Open SOS & Dispatch");
+  attachMagnetic(heroPrimaryBtn, 3);
 
   const guidanceSection = app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card landing-section", id: "guidance", "data-mp-inview": "" },
     h("div", { class: "guidance-head" },
@@ -467,23 +467,22 @@ export function renderLanding(onAuthOpen) {
         return chip;
       })),
     h("form", { class: "guidance-form", onsubmit: ask },
-      h("div", { class: "mp-border-trail" }, q),
+      q,
       askBtn),
     err,
     out) : null;
   if (guidanceSection) initSpotlight(guidanceSection);
 
-  const ctaBtn = h("button", { type: "button", class: "btn cmd-btn-primary btn-lg btn-sheen", onclick: () => onAuthOpen("in") },
-    "Open live board", svgIcon(ICONS.arrowRight, 16));
-  attachMagnetic(ctaBtn, 4);
+  const ctaBtn = h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") },
+    "Open live board");
 
   const ctaSection = h("section", { class: "cmd-cta-band landing-section", "data-mp-inview": "" },
     h("div", { class: "cmd-cta-copy" },
       h("h2", {}, "Ready when 112 is called"),
-      h("p", {}, "Sign in to send a GPS SOS, dispatch an ambulance unit, or confirm live hospital ER capacity.")),
+      h("p", { class: "muted" }, "Sign in to send a GPS SOS, dispatch an ambulance unit, or confirm live hospital ER capacity.")),
     h("div", { class: "row cmd-cta-actions" },
       ctaBtn,
-      h("button", { type: "button", class: "btn cmd-btn-ghost btn-lg", onclick: () => onAuthOpen("up") }, "Create Account")));
+      h("button", { type: "button", class: "btn btn-lg", onclick: () => onAuthOpen("up") }, "Create account")));
 
   const shell = h("div", { class: "landing-shell cmd-landing" },
     h("header", { class: "landing-nav-wrap cmd-nav-wrap" },
@@ -498,7 +497,7 @@ export function renderLanding(onAuthOpen) {
           h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),
           app.cfg?.aiEnabled ? h("a", { href: "#guidance", onclick: jump("guidance") }, "Guidance") : null),
         h("div", { class: "row landing-nav-actions" },
-          themeBtn,
+          themeSwitcher(true),
           h("a", {
             href: "#signin",
             class: "btn ghost sm",
@@ -519,16 +518,16 @@ export function renderLanding(onAuthOpen) {
             h("button", { type: "button", class: "btn cmd-btn-ghost btn-lg", onclick: () => onAuthOpen("up") }, "Create Account")),
           h("p", { class: "cmd-safety hero-anim hero-anim-4" },
             h("span", { class: "live-dot", "aria-hidden": "true" }),
-            "Interactive dispatch simulation · Drag the city or click Simulate SOS · Dial 112 in immediate danger"))),
+            "Drag the map to orbit or press Simulate SOS. Dial 112 in immediate danger."))),
       hero3d.el,
       // FLOATING LIVE TELEMETRY DOCK
       h("div", { class: "cmd-telemetry-wrap" },
         h("div", { class: "cmd-telemetry" },
           h("div", { class: "tel-group" },
-            h("div", { class: "tel-item" }, h("span", { class: "tel-lbl" }, "CASE"), tCase),
-            h("div", { class: "tel-item hide-sm" }, h("span", { class: "tel-lbl" }, "SECTOR"), tSector),
-            h("div", { class: "tel-item" }, h("span", { class: "tel-lbl" }, "STATUS"), tStage),
-            h("div", { class: "tel-item hide-xs" }, h("span", { class: "tel-lbl" }, "DIST"), tDist),
+            h("div", { class: "tel-item" }, h("span", { class: "tel-lbl" }, "Case"), tCase),
+            h("div", { class: "tel-item hide-sm" }, h("span", { class: "tel-lbl" }, "Sector"), tSector),
+            h("div", { class: "tel-item" }, h("span", { class: "tel-lbl" }, "Status"), tStage),
+            h("div", { class: "tel-item hide-xs" }, h("span", { class: "tel-lbl" }, "Distance"), tDist),
             h("div", { class: "tel-item" }, h("span", { class: "tel-lbl" }, "ETA"), tEta)),
           h("div", { class: "tel-controls" },
             h("div", { class: "tel-cam-group", role: "group", "aria-label": "Map camera mode" }, camBtns),
@@ -544,7 +543,7 @@ export function renderLanding(onAuthOpen) {
       h("footer", { class: "landing-footer" },
         h("div", { class: "footer-brand" },
           h("span", { class: "brand" }, "Jeevan", h("b", {}, "Risk")),
-          h("span", { class: "muted" }, "Emergency response & hospital coordination.")),
+          h("span", { class: "muted" }, "Emergency response and hospital coordination")),
         h("div", { class: "footer-meta" },
           h("a", { href: "#hub", onclick: jump("hub") }, "Dispatch Hub"),
           h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),

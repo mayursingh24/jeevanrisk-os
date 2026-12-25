@@ -1,4 +1,5 @@
-// Full-stage interactive 3D City Dispatch Command Canvas.
+// Full-stage interactive 3D City Dispatch Command Canvas (Light & Dark theme-reactive).
+import { onThemeChange } from "./theme.js";
 // Supports 3 camera modes (3D / Top / Follow), live "Simulate SOS" route spawning,
 // dynamic radar sweeps, glowing route trails, and real-time telemetry callbacks.
 
@@ -252,35 +253,27 @@ export function createHero3D({ onTelemetry } = {}) {
       targetPanZ = 0;
     }
 
-    // Deep obsidian command center atmosphere
+    const isDark = document.documentElement.dataset.theme === "dark";
+
+    // Theme-reactive architectural city palette (Light daylight vs Dark night-shift)
     const bgGrad = ctx.createLinearGradient(0, 0, w, h);
-    bgGrad.addColorStop(0, "#05070D");
-    bgGrad.addColorStop(0.5, "#070B14");
-    bgGrad.addColorStop(1, "#060912");
+    if (isDark) {
+      bgGrad.addColorStop(0, "#070A12");
+      bgGrad.addColorStop(1, "#0B101D");
+    } else {
+      bgGrad.addColorStop(0, "#F3F6FA");
+      bgGrad.addColorStop(1, "#E8EEF5");
+    }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle atmospheric glows centered on SOS & ER coordinates
-    const sosProj = project(sc.sos[0], 0.1, sc.sos[1], w, h);
-    const erProj = project(sc.er[0], 0.1, sc.er[1], w, h);
-
-    const erGlow = ctx.createRadialGradient(erProj.sx, erProj.sy, 8, erProj.sx, erProj.sy, 220);
-    erGlow.addColorStop(0, "rgba(16, 185, 129, 0.22)");
-    erGlow.addColorStop(1, "rgba(16, 185, 129, 0)");
-    ctx.fillStyle = erGlow;
-    ctx.fillRect(0, 0, w, h);
-
-    const sosGlow = ctx.createRadialGradient(sosProj.sx, sosProj.sy, 6, sosProj.sx, sosProj.sy, 210);
-    sosGlow.addColorStop(0, `rgba(239, 68, 68, ${(0.18 + pingFlash * 0.14).toFixed(2)})`);
-    sosGlow.addColorStop(1, "rgba(239, 68, 68, 0)");
-    ctx.fillStyle = sosGlow;
-    ctx.fillRect(0, 0, w, h);
-
-    // Architectural street grid
+    // Subtle ground coordinate grid
     ctx.lineWidth = 1;
     for (let i = -4; i <= 4; i++) {
       const fade = 1 - Math.abs(i) / 5;
-      ctx.strokeStyle = `rgba(148, 163, 184, ${(0.12 * fade).toFixed(3)})`;
+      ctx.strokeStyle = isDark
+        ? `rgba(148, 163, 184, ${(0.12 * fade).toFixed(3)})`
+        : `rgba(15, 23, 42, ${(0.09 * fade).toFixed(3)})`;
       const a = project(i, 0, -4, w, h);
       const b = project(i, 0, 4, w, h);
       ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
@@ -289,22 +282,23 @@ export function createHero3D({ onTelemetry } = {}) {
       ctx.beginPath(); ctx.moveTo(c.sx, c.sy); ctx.lineTo(d.sx, d.sy); ctx.stroke();
     }
 
-    // Subtle sweeping radar cone around center
+    // Quiet single-color radar sweep
     ctx.save();
     const centerP = project(0, 0.01, 0, w, h);
     ctx.beginPath();
     ctx.moveTo(centerP.sx, centerP.sy);
-    const sweepR = Math.min(w, h) * 0.42;
-    ctx.arc(centerP.sx, centerP.sy, sweepR, radarAngle, radarAngle + 0.55);
+    const sweepR = Math.min(w, h) * 0.4;
+    ctx.arc(centerP.sx, centerP.sy, sweepR, radarAngle, radarAngle + 0.5);
     ctx.closePath();
     const sweepGrad = ctx.createRadialGradient(centerP.sx, centerP.sy, 10, centerP.sx, centerP.sy, sweepR);
-    sweepGrad.addColorStop(0, "rgba(56, 189, 248, 0.09)");
+    sweepGrad.addColorStop(0, isDark ? "rgba(56, 189, 248, 0.08)" : "rgba(2, 132, 199, 0.07)");
     sweepGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
     ctx.fillStyle = sweepGrad;
     ctx.fill();
     ctx.restore();
 
-    // Draw planned route corridor (animates smoothly on new SOS spawn)
+    // Planned route corridor
+    const routeAccent = isDark ? "#38BDF8" : "#0284C7";
     ctx.save();
     ctx.beginPath();
     const segCount = 48;
@@ -314,19 +308,19 @@ export function createHero3D({ onTelemetry } = {}) {
       if (i === 0) ctx.moveTo(p.sx, p.sy);
       else ctx.lineTo(p.sx, p.sy);
     }
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
-    ctx.lineWidth = 7;
+    ctx.strokeStyle = isDark ? "rgba(56, 189, 248, 0.22)" : "rgba(2, 132, 199, 0.16)";
+    ctx.lineWidth = 6;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.stroke();
 
-    ctx.setLineDash([7, 7]);
-    ctx.strokeStyle = "rgba(186, 230, 253, 0.65)";
-    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = isDark ? "rgba(186, 230, 253, 0.58)" : "rgba(2, 132, 199, 0.48)";
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.restore();
 
-    // Active traveled cyan trail behind ambulance
+    // Traveled route trail behind ambulance
     ctx.beginPath();
     for (let i = 0; i <= 32; i++) {
       const pt = sampleRoute((i / 32) * Math.min(amb.u, routeReveal), sc.route);
@@ -334,23 +328,23 @@ export function createHero3D({ onTelemetry } = {}) {
       if (i === 0) ctx.moveTo(p.sx, p.sy);
       else ctx.lineTo(p.sx, p.sy);
     }
-    ctx.strokeStyle = "#38BDF8";
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = routeAccent;
+    ctx.lineWidth = 2.8;
     ctx.lineCap = "round";
     ctx.stroke();
 
-    // High-altitude telemetry arc linking SOS to ER
+    // Subtle telemetry arc linking SOS to ER
     ctx.save();
     ctx.beginPath();
     const midX = (sc.sos[0] + sc.er[0]) / 2;
     const midZ = (sc.sos[1] + sc.er[1]) / 2;
-    const arcMid = project(midX, 2.25, midZ, w, h);
+    const arcMid = project(midX, 2.2, midZ, w, h);
     const arcStart = project(sc.sos[0], 0.65, sc.sos[1], w, h);
     const arcEnd = project(sc.er[0], 1.45, sc.er[1], w, h);
     ctx.moveTo(arcStart.sx, arcStart.sy);
     ctx.quadraticCurveTo(arcMid.sx, arcMid.sy, arcEnd.sx, arcEnd.sy);
     ctx.setLineDash([4, 6]);
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.34)";
+    ctx.strokeStyle = isDark ? "rgba(56, 189, 248, 0.28)" : "rgba(2, 132, 199, 0.26)";
     ctx.lineWidth = 1.25;
     ctx.stroke();
     ctx.restore();
@@ -369,65 +363,68 @@ export function createHero3D({ onTelemetry } = {}) {
     items.forEach((it) => {
       if (it.kind === "block") {
         const [bx, bz, bw, bd, bh, accent] = it.b;
-        drawBox(bx, bz, bw, bd, bh, {
+        drawBox(bx, bz, bw, bd, bh, isDark ? {
           top: accent ? "#1F2B42" : "#151D2E",
           sideA: "#0E1422",
           sideB: "#0A0F1A",
           stroke: "rgba(148, 163, 184, 0.10)",
-          topStroke: accent ? "rgba(56, 189, 248, 0.32)" : "rgba(148, 163, 184, 0.16)",
+          topStroke: accent ? "rgba(56, 189, 248, 0.28)" : "rgba(148, 163, 184, 0.15)",
+        } : {
+          top: accent ? "#E0EBF5" : "#FFFFFF",
+          sideA: "#E2E8F0",
+          sideB: "#CBD5E1",
+          stroke: "rgba(15, 23, 42, 0.10)",
+          topStroke: accent ? "rgba(2, 132, 199, 0.35)" : "rgba(15, 23, 42, 0.14)",
         }, w, h);
       } else if (it.kind === "hospital") {
-        const erRing = (t * 2.8) % 1;
-        const r = 0.45 + erRing * 0.68;
+        const erRing = (t * 2.6) % 1;
+        const r = 0.45 + erRing * 0.65;
         ctx.beginPath();
         for (let a = 0; a <= Math.PI * 2 + 0.2; a += 0.32) {
           const p = project(sc.er[0] + Math.cos(a) * r, 0.025, sc.er[1] + Math.sin(a) * r, w, h);
           if (a === 0) ctx.moveTo(p.sx, p.sy);
           else ctx.lineTo(p.sx, p.sy);
         }
-        ctx.strokeStyle = `rgba(16, 185, 129, ${(0.65 * (1 - erRing)).toFixed(2)})`;
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = `rgba(22, 163, 74, ${(0.55 * (1 - erRing)).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
         ctx.stroke();
 
         drawBox(sc.er[0], sc.er[1], 0.9, 0.9, 1.45, {
-          top: "#10B981",
-          sideA: "#059669",
-          sideB: "#047857",
-          stroke: "rgba(255,255,255,0.22)",
-          topStroke: "rgba(209,250,229,0.7)",
+          top: isDark ? "#10B981" : "#16A34A",
+          sideA: isDark ? "#059669" : "#15803D",
+          sideB: isDark ? "#047857" : "#166534",
+          stroke: isDark ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.45)",
+          topStroke: isDark ? "rgba(209,250,229,0.7)" : "rgba(255,255,255,0.8)",
         }, w, h);
         const top = project(sc.er[0], 1.72, sc.er[1], w, h);
-        ctx.fillStyle = "#ECFDF5";
-        ctx.font = "600 11px 'JetBrains Mono', ui-monospace, monospace";
+        ctx.fillStyle = isDark ? "#ECFDF5" : "#14532D";
+        ctx.font = "500 11px 'JetBrains Mono', ui-monospace, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("+ ER BED", top.sx, top.sy);
+        ctx.fillText("ER bed", top.sx, top.sy);
       } else if (it.kind === "sos") {
-        const ringA = (t * 3.6) % 1;
-        const ringB = (t * 3.6 + 0.5) % 1;
-        [ringA, ringB].forEach((rg) => {
-          const r = 0.22 + rg * 0.85;
-          ctx.beginPath();
-          for (let a = 0; a <= Math.PI * 2 + 0.2; a += 0.32) {
-            const p = project(sc.sos[0] + Math.cos(a) * r, 0.025, sc.sos[1] + Math.sin(a) * r, w, h);
-            if (a === 0) ctx.moveTo(p.sx, p.sy);
-            else ctx.lineTo(p.sx, p.sy);
-          }
-          ctx.strokeStyle = `rgba(239, 68, 68, ${(0.9 * (1 - rg)).toFixed(2)})`;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-        });
+        const ringA = (t * 3.4) % 1;
+        const r = 0.22 + ringA * 0.8;
+        ctx.beginPath();
+        for (let a = 0; a <= Math.PI * 2 + 0.2; a += 0.32) {
+          const p = project(sc.sos[0] + Math.cos(a) * r, 0.025, sc.sos[1] + Math.sin(a) * r, w, h);
+          if (a === 0) ctx.moveTo(p.sx, p.sy);
+          else ctx.lineTo(p.sx, p.sy);
+        }
+        ctx.strokeStyle = `rgba(220, 38, 38, ${(0.8 * (1 - ringA)).toFixed(2)})`;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
 
         drawBox(sc.sos[0], sc.sos[1], 0.26, 0.26, 0.62, {
-          top: "#F87171",
-          sideA: "#EF4444",
+          top: isDark ? "#F87171" : "#EF4444",
+          sideA: "#DC2626",
           sideB: "#B91C1C",
-          stroke: "rgba(255,255,255,0.3)",
+          stroke: "rgba(255,255,255,0.35)",
           topStroke: "#FECACA",
         }, w, h);
         const label = project(sc.sos[0], 0.96, sc.sos[1], w, h);
-        ctx.fillStyle = "#FEE2E2";
-        ctx.font = "600 11px 'JetBrains Mono', ui-monospace, monospace";
+        ctx.fillStyle = isDark ? "#FEE2E2" : "#991B1B";
+        ctx.font = "500 11px 'JetBrains Mono', ui-monospace, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("SOS 112", label.sx, label.sy);
@@ -435,26 +432,32 @@ export function createHero3D({ onTelemetry } = {}) {
         const shadow = project(amb.x, 0.01, amb.z, w, h);
         ctx.beginPath();
         ctx.ellipse(shadow.sx, shadow.sy + 2, 13, 6.5, 0, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.fillStyle = isDark ? "rgba(0, 0, 0, 0.45)" : "rgba(15, 23, 42, 0.18)";
         ctx.fill();
 
-        drawBox(amb.x, amb.z, 0.4, 0.26, 0.25, {
+        drawBox(amb.x, amb.z, 0.4, 0.26, 0.25, isDark ? {
           top: "#F8FAFC",
           sideA: "#CBD5E1",
           sideB: "#94A3B8",
           stroke: "rgba(15,23,42,0.5)",
           topStroke: "#FFFFFF",
+        } : {
+          top: "#111827",
+          sideA: "#334155",
+          sideB: "#0F172A",
+          stroke: "rgba(255,255,255,0.35)",
+          topStroke: "#475569",
         }, w, h);
 
         const beacon = project(amb.x, 0.3, amb.z, w, h);
         const flash = Math.sin(t * 105) > 0;
         ctx.beginPath();
-        ctx.arc(beacon.sx, beacon.sy, 4.2, 0, Math.PI * 2);
-        ctx.fillStyle = flash ? "#38BDF8" : "#EF4444";
+        ctx.arc(beacon.sx, beacon.sy, 4, 0, Math.PI * 2);
+        ctx.fillStyle = flash ? routeAccent : "#EF4444";
         ctx.fill();
 
         const unitLbl = project(amb.x, 0.62, amb.z, w, h);
-        ctx.fillStyle = "#E0F2FE";
+        ctx.fillStyle = isDark ? "#E0F2FE" : "#0F172A";
         ctx.font = "500 10px 'JetBrains Mono', ui-monospace, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -462,12 +465,18 @@ export function createHero3D({ onTelemetry } = {}) {
       }
     });
 
-    // Edge vignette only on desktop where hero typography overlays the left side
+    // Soft left fade only on desktop where hero copy overlays the left edge
     if (window.innerWidth > 980) {
       const vig = ctx.createLinearGradient(0, 0, w * 0.56, 0);
-      vig.addColorStop(0, "rgba(5, 7, 13, 0.90)");
-      vig.addColorStop(0.62, "rgba(5, 7, 13, 0.48)");
-      vig.addColorStop(1, "rgba(5, 7, 13, 0)");
+      if (isDark) {
+        vig.addColorStop(0, "rgba(7, 10, 18, 0.92)");
+        vig.addColorStop(0.62, "rgba(7, 10, 18, 0.50)");
+        vig.addColorStop(1, "rgba(7, 10, 18, 0)");
+      } else {
+        vig.addColorStop(0, "rgba(243, 246, 250, 0.94)");
+        vig.addColorStop(0.62, "rgba(243, 246, 250, 0.54)");
+        vig.addColorStop(1, "rgba(243, 246, 250, 0)");
+      }
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
     }
@@ -534,10 +543,13 @@ export function createHero3D({ onTelemetry } = {}) {
     : null;
   observer?.observe(wrap);
 
+  const offTheme = onThemeChange(() => drawFrame());
+
   function cleanup() {
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
     observer?.disconnect();
+    offTheme?.();
     document.removeEventListener("visibilitychange", onVis);
   }
 

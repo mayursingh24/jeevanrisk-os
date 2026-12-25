@@ -4,16 +4,14 @@ import { renderShell } from "./shell.js";
 import { app } from "./state.js";
 import { stopWatching } from "./store.js";
 import { h } from "./ui.js";
+import { initTheme } from "./theme.js";
 import { renderLogin, renderSetup } from "./views/auth.js";
 import { renderLanding } from "./views/landing.js";
 
 const root = document.getElementById("app");
 const show = (...nodes) => root.replaceChildren(...nodes);
 
-const savedTheme = localStorage.getItem("jr_theme");
-if (savedTheme === "dark" || (!savedTheme && localStorage.getItem("jr_dark_theme") === "1")) {
-  document.documentElement.setAttribute("data-theme", "dark");
-}
+initTheme();
 
 function problem(title, detail, retry) {
   return h("div", { class: "authwrap" }, h("div", { class: "panel authcard" }, h("h1", {}, title), h("p", {}, detail),
