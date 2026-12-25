@@ -24,13 +24,24 @@ export function createHero3D() {
 
   const hudBot = document.createElement("div");
   hudBot.className = "hero-3d-hud bot num";
-  const hintLabel = document.createElement("span");
-  hintLabel.className = "hero-3d-hint";
-  hintLabel.textContent = "Drag to orbit · Double-click to reset";
+  const viewToggle = document.createElement("div");
+  viewToggle.className = "hero-3d-toggle";
+  viewToggle.setAttribute("role", "group");
+  viewToggle.setAttribute("aria-label", "Map camera angle");
+  const btn3d = document.createElement("button");
+  btn3d.type = "button";
+  btn3d.textContent = "3D";
+  btn3d.setAttribute("aria-pressed", "true");
+  const btnTop = document.createElement("button");
+  btnTop.type = "button";
+  btnTop.textContent = "Top";
+  btnTop.setAttribute("aria-pressed", "false");
+  viewToggle.append(btn3d, btnTop);
+
   const etaLabel = document.createElement("span");
   etaLabel.className = "hero-3d-eta";
   etaLabel.textContent = "ETA 05:40 · 2.4 km";
-  hudBot.append(hintLabel, etaLabel);
+  hudBot.append(viewToggle, etaLabel);
 
   wrap.append(canvas, hudTop, hudBot);
 
@@ -43,6 +54,7 @@ export function createHero3D() {
   let targetYaw = yaw;
   let targetPitch = pitch;
   let dragging = false;
+  let topMode = false;
   let inView = true;
   let tabVisible = !document.hidden;
   let lastX = 0;
@@ -343,7 +355,7 @@ export function createHero3D() {
       rafId = 0;
       return;
     }
-    if (!dragging && !reducedMotion) targetYaw += 0.0018;
+    if (!dragging && !reducedMotion && !topMode) targetYaw += 0.0018;
     yaw += (targetYaw - yaw) * 0.1;
     pitch += (targetPitch - pitch) * 0.1;
     if (!reducedMotion) t = (t + 0.002) % 1;
@@ -395,7 +407,7 @@ export function createHero3D() {
   canvas.addEventListener("pointermove", (ev) => {
     if (!dragging) return;
     targetYaw += (ev.clientX - lastX) * 0.008;
-    targetPitch = Math.max(0.24, Math.min(1.12, targetPitch + (ev.clientY - lastY) * 0.006));
+    targetPitch = Math.max(0.24, Math.min(1.5, targetPitch + (ev.clientY - lastY) * 0.006));
     lastX = ev.clientX;
     lastY = ev.clientY;
     ensureLoop();
@@ -404,8 +416,28 @@ export function createHero3D() {
   canvas.addEventListener("pointerup", stopDrag);
   canvas.addEventListener("pointercancel", stopDrag);
   canvas.addEventListener("dblclick", () => {
+    topMode = false;
     targetYaw = DEFAULT_YAW;
     targetPitch = DEFAULT_PITCH;
+    btn3d.setAttribute("aria-pressed", "true");
+    btnTop.setAttribute("aria-pressed", "false");
+    ensureLoop();
+  });
+
+  btn3d.addEventListener("click", () => {
+    topMode = false;
+    targetYaw = DEFAULT_YAW;
+    targetPitch = DEFAULT_PITCH;
+    btn3d.setAttribute("aria-pressed", "true");
+    btnTop.setAttribute("aria-pressed", "false");
+    ensureLoop();
+  });
+  btnTop.addEventListener("click", () => {
+    topMode = true;
+    targetYaw = 0;
+    targetPitch = 1.48;
+    btn3d.setAttribute("aria-pressed", "false");
+    btnTop.setAttribute("aria-pressed", "true");
     ensureLoop();
   });
 

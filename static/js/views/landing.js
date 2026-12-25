@@ -131,8 +131,17 @@ function animatedBeamNetwork() {
 function dispatchWorkflowSection() {
   let activeIdx = 0;
   const stageBtns = [];
+  const slidingPill = h("span", { class: "flow-sliding-pill", "aria-hidden": "true" });
   const progressFill = h("div", { class: "flow-progress-fill" });
   const stageDetail = h("div", { class: "flow-detail", role: "tabpanel" });
+
+  function syncSlidingPill() {
+    const activeBtn = stageBtns[activeIdx];
+    if (!activeBtn) return;
+    slidingPill.style.width = `${activeBtn.offsetWidth}px`;
+    slidingPill.style.height = `${activeBtn.offsetHeight}px`;
+    slidingPill.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
+  }
 
   function selectStage(idx, focusTab = false) {
     activeIdx = (idx + DISPATCH_STAGES.length) % DISPATCH_STAGES.length;
@@ -146,6 +155,7 @@ function dispatchWorkflowSection() {
     if (focusTab) stageBtns[activeIdx].focus();
     const pct = (activeIdx / (DISPATCH_STAGES.length - 1)) * 100;
     progressFill.style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
+    requestAnimationFrame(syncSlidingPill);
     const buildContent = () => [
       h("div", { class: "flow-detail-top" },
         h("h3", {}, `${activeIdx + 1}. ${s.label}`),
@@ -179,11 +189,18 @@ function dispatchWorkflowSection() {
   });
 
   selectStage(0);
+  const flowStepsWrap = h("div", { class: "flow-steps", role: "tablist", "aria-label": "Dispatch stages" }, slidingPill, stageBtns);
   const flowCard = h("div", { class: "panel flow-card" },
     h("div", { class: "flow-progress-track", "aria-hidden": "true" }, progressFill),
-    h("div", { class: "flow-steps", role: "tablist", "aria-label": "Dispatch stages" }, stageBtns),
+    flowStepsWrap,
     stageDetail);
   initSpotlight(flowCard);
+  const onResize = () => {
+    if (!flowStepsWrap.isConnected) { window.removeEventListener("resize", onResize); return; }
+    syncSlidingPill();
+  };
+  window.addEventListener("resize", onResize, { passive: true });
+  requestAnimationFrame(syncSlidingPill);
 
   return h("section", { class: "landing-section", id: "workflow", "data-mp-inview": "" },
     h("div", { class: "section-head" },
@@ -261,14 +278,57 @@ export function renderLanding(onAuthOpen) {
 
   const scrollBar = h("span", { class: "mp-scroll-bar", "aria-hidden": "true" });
   const heroTitle = textEffectWords(h("h1", { class: "hero-title" }), "112 ambulance dispatch and hospital handover", 40);
-  const heroPrimaryBtn = h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Open SOS & Dispatch", svgIcon(ICONS.arrowRight, 16));
+  const heroPrimaryBtn = h("button", { type: "button", class: "btn primary btn-lg btn-sheen", onclick: () => onAuthOpen("in") }, "Open SOS & Dispatch", svgIcon(ICONS.arrowRight, 16));
   attachMagnetic(heroPrimaryBtn, 4);
 
-  const roleCards = roles.map(([iconPath, title, desc]) => {
-    const card = h("div", { class: "role-item" },
-      h("div", { class: "role-icon" }, svgIcon(iconPath, 18)),
-      h("h3", {}, title),
-      h("p", {}, desc));
+  const bentoRoles = [
+    {
+      cls: "bento-wide",
+      icon: ICONS.sos,
+      title: "Reporter",
+      desc: "Send 112 SOS with GPS, follow live arrival, or cancel if safe.",
+      preview: h("div", { class: "bento-preview" },
+        h("span", { class: "bento-chip live" }, h("span", { class: "live-dot", "aria-hidden": "true" }), "GPS locked"),
+        h("span", { class: "bento-sep", "aria-hidden": "true" }),
+        h("span", { class: "bento-chip num" }, "ETA 4 min"),
+        h("span", { class: "bento-sep", "aria-hidden": "true" }),
+        h("span", { class: "bento-chip ok" }, "ER notified")),
+    },
+    {
+      cls: "bento-narrow",
+      icon: ICONS.users,
+      title: "Volunteer",
+      desc: "Receive nearby alerts and log scene condition updates.",
+      preview: h("div", { class: "bento-preview" },
+        h("span", { class: "bento-chip" }, "Nearby scene alert")),
+    },
+    {
+      cls: "bento-narrow",
+      icon: ICONS.truck,
+      title: "Ambulance",
+      desc: "Accept calls, stream live GPS, record vitals, and send ER handovers.",
+      preview: h("div", { class: "bento-preview" },
+        h("span", { class: "bento-chip vital num" }, "Unit Alpha-1 · En route")),
+    },
+    {
+      cls: "bento-wide",
+      icon: ICONS.hosp,
+      title: "Hospital",
+      desc: "Publish live bed & ICU counts and accept incoming patients.",
+      preview: h("div", { class: "bento-preview" },
+        h("span", { class: "bento-chip ok" }, "ER Open"),
+        h("span", { class: "bento-chip num" }, "Sample: 6 Beds"),
+        h("span", { class: "bento-chip num" }, "2 ICU ready")),
+    },
+  ];
+
+  const roleCards = bentoRoles.map((r) => {
+    const card = h("div", { class: "bento-card " + r.cls },
+      h("div", { class: "bento-card-head" },
+        h("div", { class: "role-icon" }, svgIcon(r.icon, 18)),
+        h("h3", {}, r.title)),
+      h("p", {}, r.desc),
+      r.preview);
     initSpotlight(card);
     return card;
   });
@@ -307,7 +367,7 @@ export function renderLanding(onAuthOpen) {
       h("h2", {}, "Open the live dispatch board"),
       h("p", { class: "muted" }, "Sign in to send an SOS, respond as an ambulance crew, or publish live hospital bed availability.")),
     h("div", { class: "row landing-cta-actions" },
-      h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Sign in", svgIcon(ICONS.arrowRight, 16)),
+      h("button", { type: "button", class: "btn primary btn-lg btn-sheen", onclick: () => onAuthOpen("in") }, "Sign in", svgIcon(ICONS.arrowRight, 16)),
       h("button", { type: "button", class: "btn btn-lg", onclick: () => onAuthOpen("up") }, "Create Account")));
   initSpotlight(ctaSection);
 
@@ -335,6 +395,7 @@ export function renderLanding(onAuthOpen) {
 
     h("div", { class: "landing", id: "top" },
       h("section", { class: "hero-section" },
+        h("div", { class: "hero-dot-bg", "aria-hidden": "true" }),
         h("div", { class: "hero-grid" },
           h("div", { class: "hero-copy" },
             heroTitle,
@@ -355,7 +416,7 @@ export function renderLanding(onAuthOpen) {
         h("div", { class: "section-head" },
           h("h2", {}, "Four roles, one shared board"),
           h("p", { class: "muted" }, "Each responder gets a focused workspace synced to the exact same emergency state.")),
-        h("div", { class: "role-strip" }, roleCards)),
+        h("div", { class: "bento-grid" }, roleCards)),
 
       guidanceSection,
       ctaSection,

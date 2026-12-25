@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { authMessage, logout, refreshToken, resetPassword, signInEmail, signInGoogle, signUpEmail } from "../firebase.js";
 import { locationPicker } from "../geo.js";
-import { initSpotlight } from "../motion.js";
+import { initSpotlight, transitionPanelSwap } from "../motion.js";
 import { chips, field, fluidTabs, h, run, svgIcon } from "../ui.js";
 
 const AUTH_ICONS = {
@@ -15,6 +15,7 @@ const AUTH_ICONS = {
   sun: "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
   moon: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z",
   alert: "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z M12 9v4 M12 17h.01",
+  check: "M20 6L9 17l-5-5",
   user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
 };
 
@@ -61,6 +62,27 @@ function makeThemeToggle() {
   return btn;
 }
 
+function asideRouteDiagram() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 360 88");
+  svg.setAttribute("class", "auth-route-svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = `
+    <path d="M 38 46 Q 112 14 180 46 T 322 46" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="2" stroke-linecap="round"/>
+    <path class="auth-route-flow" d="M 38 46 Q 112 14 180 46 T 322 46" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="18 28"/>
+    <circle cx="38" cy="46" r="14" fill="rgba(220,38,38,0.18)" stroke="rgba(239,68,68,0.55)" stroke-width="1.5"/>
+    <circle cx="38" cy="46" r="5" fill="#EF4444"/>
+    <circle cx="180" cy="46" r="14" fill="rgba(56,189,248,0.16)" stroke="rgba(56,189,248,0.55)" stroke-width="1.5"/>
+    <circle cx="180" cy="46" r="4.5" fill="#38BDF8"/>
+    <circle cx="322" cy="46" r="14" fill="rgba(22,163,74,0.18)" stroke="rgba(34,197,94,0.55)" stroke-width="1.5"/>
+    <path d="M 322 40 v 12 M 316 46 h 12" stroke="#4ADE80" stroke-width="2" stroke-linecap="round"/>
+    <text x="38" y="76" text-anchor="middle" fill="rgba(238,240,245,0.72)" font-size="11" font-family="ui-monospace,monospace">SOS</text>
+    <text x="180" y="76" text-anchor="middle" fill="rgba(238,240,245,0.72)" font-size="11" font-family="ui-monospace,monospace">UNIT</text>
+    <text x="322" y="76" text-anchor="middle" fill="rgba(238,240,245,0.72)" font-size="11" font-family="ui-monospace,monospace">ER BED</text>
+  `;
+  return h("div", { class: "auth-route-box" }, svg);
+}
+
 function authAside() {
   const points = [
     [AUTH_ICONS.sos, "GPS-verified 112 SOS alerts", "Share coordinates, severity, and contact info in one step."],
@@ -71,7 +93,8 @@ function authAside() {
     h("div", { class: "auth-aside-top" },
       h("div", { class: "brand auth-aside-brand" }, "Jeevan", h("b", {}, "Risk"), " OS"),
       h("h2", { class: "auth-aside-title" }, "Emergency dispatch and ER handover on one shared board"),
-      h("p", { class: "auth-aside-sub" }, "Built for reporters, volunteers, ambulance operators, and hospital teams coordinating time-critical care.")),
+      h("p", { class: "auth-aside-sub" }, "Built for reporters, volunteers, ambulance operators, and hospital teams coordinating time-critical care."),
+      asideRouteDiagram()),
     h("ul", { class: "auth-aside-list" },
       points.map(([iconPath, title, desc]) => h("li", {},
         h("span", { class: "auth-aside-ico" }, svgIcon(iconPath, 18)),
@@ -120,6 +143,39 @@ export function renderLogin(initialMode = "in", onBack = null) {
     },
   }, svgIcon(AUTH_ICONS.eye, 16));
 
+  const authHead = h("div", { class: "auth-head" }, heading, subtitle);
+  const emailCheck = h("span", { class: "email-valid-ico", "aria-hidden": "true", hidden: true }, svgIcon(AUTH_ICONS.check, 15));
+  const emailId = "auth-em-" + Math.random().toString(36).slice(2, 7);
+  email.id = emailId;
+  email.addEventListener("input", () => {
+    const valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.value.trim());
+    emailCheck.hidden = !valid;
+  });
+  const emailField = h("div", { class: "field" },
+    h("label", { for: emailId }, "Email address"),
+    h("div", { class: "pw-wrap" }, email, emailCheck));
+
+  const pwSegs = [0, 1, 2, 3].map(() => h("span", { class: "pw-seg" }));
+  const pwStrengthLabel = h("span", { class: "pw-strength-label" }, "Use 6+ characters");
+  const pwMeter = h("div", { class: "pw-meter", hidden: true },
+    h("div", { class: "pw-segs", "aria-hidden": "true" }, pwSegs),
+    pwStrengthLabel);
+
+  function updateStrength() {
+    const v = pass.value;
+    let score = 0;
+    if (v.length >= 6) score += 1;
+    if (v.length >= 10) score += 1;
+    if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score += 1;
+    if (/\d/.test(v) || /[^A-Za-z0-9]/.test(v)) score += 1;
+    const labels = ["Use 6+ characters", "Weak password", "Fair password", "Good password", "Strong password"];
+    const tone = ["", "weak", "fair", "good", "strong"][score];
+    pwMeter.dataset.tone = tone;
+    pwSegs.forEach((s, idx) => s.classList.toggle("on", idx < score));
+    pwStrengthLabel.textContent = v ? labels[score] : labels[0];
+  }
+  pass.addEventListener("input", updateStrength);
+
   const passId = "auth-pw-" + Math.random().toString(36).slice(2, 7);
   pass.id = passId;
   const passField = h("div", { class: "field" },
@@ -137,20 +193,28 @@ export function renderLogin(initialMode = "in", onBack = null) {
           run(null, () => resetPassword(email.value.trim()).catch((e) => { throw new Error(authMessage(e)); }), "Password reset email sent.", err);
         },
       }, "Forgot password?")),
-    h("div", { class: "pw-wrap" }, pass, eyeBtn));
+    h("div", { class: "pw-wrap" }, pass, eyeBtn),
+    pwMeter);
 
   const forgotLink = passField.querySelector(".auth-forgot-link");
-  const submit = h("button", { type: "submit", class: "btn primary auth-submit" });
+  const submit = h("button", { type: "submit", class: "btn primary auth-submit btn-sheen" });
 
-  function syncModeCopy() {
+  function syncModeCopy(animate = false) {
     const isIn = mode === "in";
-    heading.textContent = isIn ? "Sign in to JeevanRisk" : "Create your account";
-    subtitle.textContent = isIn
-      ? "Access SOS tracking, dispatch controls, or hospital handover tools."
-      : "Get started in under a minute. You will choose your role next.";
+    const apply = () => {
+      heading.textContent = isIn ? "Sign in to JeevanRisk" : "Create your account";
+      subtitle.textContent = isIn
+        ? "Access SOS tracking, dispatch controls, or hospital handover tools."
+        : "Get started in under a minute. You will choose your role next.";
+      return [heading, subtitle];
+    };
+    if (animate) transitionPanelSwap(authHead, apply);
+    else apply();
     submit.textContent = isIn ? "Sign in" : "Create account";
     pass.autocomplete = isIn ? "current-password" : "new-password";
     forgotLink.style.display = isIn ? "inline" : "none";
+    pwMeter.hidden = isIn;
+    if (!isIn) updateStrength();
     err.textContent = "";
   }
 
@@ -163,7 +227,7 @@ export function renderLogin(initialMode = "in", onBack = null) {
     ],
     onChange: (m) => {
       mode = m;
-      syncModeCopy();
+      syncModeCopy(true);
     },
   });
 
@@ -188,12 +252,12 @@ export function renderLogin(initialMode = "in", onBack = null) {
     makeThemeToggle());
 
   const card = h("div", { class: "authcard hero-anim hero-anim-1" },
-    h("div", { class: "auth-head" }, heading, subtitle),
+    authHead,
     h("div", { class: "auth-tabs-wrap" }, tabs.el),
     google,
     h("div", { class: "auth-divider" }, "or continue with email"),
     h("form", { class: "auth-form", onsubmit: go },
-      field("Email address", email),
+      emailField,
       passField,
       err,
       submit),
