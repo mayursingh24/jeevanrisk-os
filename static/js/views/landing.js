@@ -29,7 +29,7 @@ const ICONS = {
 };
 
 const HUB_NODES = [
-  { id: "sos", side: "left", icon: ICONS.sos, label: "Patient SOS", cls: "sos", detail: "Reporter sends category, severity, and verified GPS coordinates in one tap." },
+  { id: "sos", side: "left", icon: ICONS.sos, label: "Patient SOS", cls: "pin-sos", detail: "Reporter sends category, severity, and verified GPS coordinates in one tap." },
   { id: "gps", side: "left", icon: ICONS.pin, label: "Live GPS", cls: "", detail: "Continuous coordinate sync updates the shared incident map for active responders." },
   { id: "amb", side: "left", icon: ICONS.truck, label: "Ambulance", cls: "", detail: "First eligible unit to accept locks the case atomically — zero double dispatch." },
   { id: "er", side: "right", icon: ICONS.hosp, label: "Hospital ER", cls: "hosp", detail: "Accepting hospitals publish live bed & ICU status and confirm patient handover." },
@@ -253,7 +253,7 @@ function dispatchTimelineSection() {
             h("span", { class: "tl-lbl-er" }, "ER BED")),
           h("div", { class: "tl-route-track" },
             h("div", { class: "tl-route-fill", style: `transform:scaleX(${s.progress.toFixed(2)})` }),
-            h("span", { class: "tl-route-pin sos" }),
+            h("span", { class: "tl-route-pin pin-sos" }),
             h("span", { class: "tl-route-pin amb", style: `left:${ambPct}%` }),
             h("span", { class: "tl-route-pin er" })))),
       h("div", { class: "tl-console-log num" },
