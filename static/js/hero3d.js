@@ -162,11 +162,12 @@ export function createHero3D({ onTelemetry } = {}) {
     const z2 = y * sp + z1 * cp;
 
     const dist = camMode === "follow" ? 5.6 : camMode === "top" ? 8.2 : 7.6;
-    const fov = Math.min(w, h) * (w > 900 ? 1.24 : 1.15);
+    const isDesktopOverlay = window.innerWidth > 980;
+    const fov = Math.min(w, h) * (isDesktopOverlay ? 1.24 : 1.18);
     const scale = fov / Math.max(1.2, dist + z2);
     return {
-      sx: w * (w > 980 ? 0.61 : 0.5) + x1 * scale,
-      sy: h * (w > 980 ? 0.54 : 0.52) - y2 * scale,
+      sx: w * (isDesktopOverlay ? 0.62 : 0.5) + x1 * scale,
+      sy: h * (isDesktopOverlay ? 0.54 : 0.52) - y2 * scale,
       depth: z2,
       scale,
     };
@@ -461,13 +462,15 @@ export function createHero3D({ onTelemetry } = {}) {
       }
     });
 
-    // Edge vignette so hero typography always stays razor-legible on the left
-    const vig = ctx.createLinearGradient(0, 0, w * 0.56, 0);
-    vig.addColorStop(0, "rgba(5, 7, 13, 0.88)");
-    vig.addColorStop(0.65, "rgba(5, 7, 13, 0.48)");
-    vig.addColorStop(1, "rgba(5, 7, 13, 0)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, w, h);
+    // Edge vignette only on desktop where hero typography overlays the left side
+    if (window.innerWidth > 980) {
+      const vig = ctx.createLinearGradient(0, 0, w * 0.56, 0);
+      vig.addColorStop(0, "rgba(5, 7, 13, 0.90)");
+      vig.addColorStop(0.62, "rgba(5, 7, 13, 0.48)");
+      vig.addColorStop(1, "rgba(5, 7, 13, 0)");
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     emitTelemetry(sc, amb.u);
   }

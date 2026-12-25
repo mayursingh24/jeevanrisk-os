@@ -191,7 +191,7 @@ function interactiveDispatchHub() {
   initSpotlight(card);
   activate("sos");
 
-  return h("section", { class: "landing-section", id: "hub", "data-mp-inview": "", "data-gsap": "reveal" }, card);
+  return h("section", { class: "landing-section", id: "hub", "data-mp-inview": "" }, card);
 }
 
 function dispatchTimelineSection() {
@@ -304,7 +304,7 @@ function dispatchTimelineSection() {
 
   selectStage(0);
 
-  return h("section", { class: "landing-section", id: "workflow", "data-mp-inview": "", "data-gsap": "reveal" },
+  return h("section", { class: "landing-section", id: "workflow", "data-mp-inview": "" },
     h("div", { class: "tl-head-row" },
       h("div", { class: "section-head", style: "margin-bottom:0" },
         h("h2", {}, "Six stages from SOS to receipt"),
@@ -444,7 +444,7 @@ export function renderLanding(onAuthOpen) {
     svgIcon(ICONS.arrowRight, 16));
   attachMagnetic(heroPrimaryBtn, 5);
 
-  const guidanceSection = app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card landing-section", id: "guidance", "data-mp-inview": "", "data-gsap": "reveal" },
+  const guidanceSection = app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card landing-section", id: "guidance", "data-mp-inview": "" },
     h("div", { class: "guidance-head" },
       h("div", {},
         h("h2", {}, "Emergency Guidance"),
@@ -477,7 +477,7 @@ export function renderLanding(onAuthOpen) {
     "Open live board", svgIcon(ICONS.arrowRight, 16));
   attachMagnetic(ctaBtn, 4);
 
-  const ctaSection = h("section", { class: "cmd-cta-band landing-section", "data-mp-inview": "", "data-gsap": "reveal" },
+  const ctaSection = h("section", { class: "cmd-cta-band landing-section", "data-mp-inview": "" },
     h("div", { class: "cmd-cta-copy" },
       h("h2", {}, "Ready when 112 is called"),
       h("p", {}, "Sign in to send a GPS SOS, dispatch an ambulance unit, or confirm live hospital ER capacity.")),
@@ -507,9 +507,8 @@ export function renderLanding(onAuthOpen) {
           h("button", { type: "button", class: "btn primary sm", onclick: () => onAuthOpen("up") }, "Register"))),
       scrollBar),
 
-    // FULL-BLEED CINEMATIC 3D HERO
+    // FULL-BLEED CINEMATIC 3D HERO (stacks cleanly on <=980px so text never overlaps 3D map)
     h("section", { class: "cmd-hero", id: "top" },
-      hero3d.el,
       h("div", { class: "cmd-hero-inner" },
         h("div", { class: "cmd-hero-copy" },
           heroTitle,
@@ -521,6 +520,7 @@ export function renderLanding(onAuthOpen) {
           h("p", { class: "cmd-safety hero-anim hero-anim-4" },
             h("span", { class: "live-dot", "aria-hidden": "true" }),
             "Interactive dispatch simulation · Drag the city or click Simulate SOS · Dial 112 in immediate danger"))),
+      hero3d.el,
       // FLOATING LIVE TELEMETRY DOCK
       h("div", { class: "cmd-telemetry-wrap" },
         h("div", { class: "cmd-telemetry" },

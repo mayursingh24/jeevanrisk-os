@@ -745,9 +745,9 @@ fieldset { border: 0; padding: 0; margin: 0 0 16px; }
 .landing-links a:hover { color: var(--ink); }
 .landing-nav-actions { flex-wrap: nowrap; gap: 8px; }
 .icon-btn { width: 34px; padding: 0; }
-@media (max-width: 780px) {
+@media (max-width: 680px) {
   .landing-links { display: none; }
-  .landing-nav { padding: 10px 16px; }
+  .landing-nav { padding: 10px 14px; }
 }
 
 .landing { max-width: 1200px; margin: 0 auto; padding: 0 24px 64px; overflow-x: hidden; }
@@ -2555,11 +2555,11 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
 }
 .jr-beam-node.interactive.pin-sos[aria-pressed="true"] {
   border-color: #EF4444;
-  background: rgba(239, 68, 68, 0.1);
+  background: color-mix(in srgb, #EF4444 10%, var(--surface));
 }
 .jr-beam-node.interactive.hosp[aria-pressed="true"] {
   border-color: #10B981;
-  background: rgba(16, 185, 129, 0.1);
+  background: color-mix(in srgb, #10B981 10%, var(--surface));
 }
 .jr-beam-base.active {
   stroke: var(--vital);
@@ -2568,6 +2568,9 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
 .jr-beam-label.hub-lbl {
   color: var(--ink);
   font-weight: 600;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
 }
 .hub-info-bar {
   display: flex;
@@ -2870,32 +2873,53 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
 }
 .cmd-cta-actions { gap: 12px; flex-shrink: 0; }
 
+@media (max-width: 980px) {
+  .cmd-hero {
+    min-height: 0;
+    justify-content: flex-start;
+  }
+  .cmd-hero-inner {
+    margin: 0 auto;
+    padding: 36px 20px 20px;
+  }
+  .cmd-hero-copy { max-width: 100%; }
+  .hero-3d-stage {
+    position: relative;
+    inset: auto;
+    width: calc(100% - 40px);
+    height: 360px;
+    margin: 0 auto 16px;
+    border-radius: 18px;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    overflow: hidden;
+  }
+  .cmd-telemetry-wrap { padding: 0 20px 24px; }
+}
 @media (max-width: 920px) {
   .tl-grid { grid-template-columns: 1fr; }
   .tl-list { padding-left: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tl-rail { display: none; }
 }
 @media (max-width: 680px) {
-  .cmd-hero { min-height: 600px; }
-  .cmd-hero::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgba(5, 7, 13, 0.72) 0%, rgba(5, 7, 13, 0.56) 52%, rgba(5, 7, 13, 0.78) 100%);
-    pointer-events: none;
-    z-index: 1;
+  .cmd-hero-inner { padding: 28px 16px 16px; }
+  .cmd-title { font-size: clamp(32px, 8.8vw, 44px); }
+  .hero-3d-stage {
+    width: calc(100% - 24px);
+    height: 270px;
+    margin: 0 auto 12px;
+    border-radius: 16px;
   }
-  .cmd-hero-inner { padding: 40px 16px 24px; }
   .cmd-actions { flex-direction: column; align-items: stretch; }
   .cmd-actions .btn { width: 100%; }
-  .cmd-telemetry-wrap { padding: 0 12px 14px; }
+  .cmd-telemetry-wrap { padding: 0 12px 18px; }
   .cmd-telemetry { padding: 12px; }
   .hide-sm { display: none; }
   .tel-controls { width: 100%; justify-content: space-between; }
-  .cmd-body { padding-top: 36px; }
-  .hub-panel { padding: 24px 14px 18px; }
+  .cmd-body { padding-top: 32px; }
+  .hub-panel { padding: 24px 12px 18px; }
   .hub-info-sep { display: none; }
   .tl-console { padding: 20px 16px; }
+  .tl-console-log { font-size: 11px; }
   .cmd-cta-band { padding: 28px 20px; }
   .cmd-cta-actions { width: 100%; flex-direction: column; align-items: stretch; }
   .cmd-cta-actions .btn { width: 100%; }
