@@ -1247,6 +1247,7 @@ fieldset { border: 0; padding: 0; margin: 0 0 16px; }
 }
 @media (max-width: 560px) {
   .guidance-form { flex-direction: column; align-items: stretch; }
+  .mp-border-trail { flex: none; width: 100%; }
   .guidance-form .btn { width: 100%; }
 }
 .guidance-answer {
@@ -1981,4 +1982,150 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
   .split-item, .split-body-wrap, .split-trigger .ico, .split-trigger .chev, .run-btn .step-pill, .fluid-pill, .vom-map-wrap, .act-body-wrap, .act-chev {
     transition: none; animation: none;
   }
+}
+
+/* Motion Primitives & 21st.dev-inspired Interaction Layer */
+.mp-scroll-bar {
+  display: block;
+  height: 2px;
+  width: 100%;
+  background: var(--vital);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.mp-word {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(10px);
+  filter: blur(4px);
+  animation: mpWordIn 460ms var(--ease) forwards;
+}
+@keyframes mpWordIn {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.mp-spotlight {
+  position: relative;
+  overflow: hidden;
+}
+.mp-spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--mp-o, 0);
+  transition: opacity 220ms var(--ease);
+  background: radial-gradient(
+    280px circle at var(--mp-x, 50%) var(--mp-y, 50%),
+    rgba(14, 165, 233, 0.085),
+    transparent 65%
+  );
+  z-index: 0;
+}
+[data-theme="dark"] .mp-spotlight::after {
+  background: radial-gradient(
+    300px circle at var(--mp-x, 50%) var(--mp-y, 50%),
+    rgba(56, 189, 248, 0.13),
+    transparent 65%
+  );
+}
+.mp-spotlight > * {
+  position: relative;
+  z-index: 1;
+}
+
+.mp-magnetic {
+  transition: transform 180ms var(--ease), background 150ms var(--ease), border-color 150ms var(--ease);
+  will-change: transform;
+}
+
+[data-mp-inview] {
+  opacity: 0;
+  transform: translateY(14px);
+  filter: blur(3px);
+  transition: opacity 480ms var(--ease), transform 480ms var(--ease), filter 480ms var(--ease);
+}
+[data-mp-inview].is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  filter: blur(0);
+}
+
+.mp-panel-swapping {
+  opacity: 0.4;
+  filter: blur(3px);
+  transform: translateY(4px);
+}
+.mp-panel-enter {
+  animation: mpPanelIn 240ms var(--ease) both;
+}
+@keyframes mpPanelIn {
+  from { opacity: 0.35; filter: blur(3px); transform: translateY(6px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+
+.mp-border-trail {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 11px;
+  padding: 1.5px;
+  background: var(--line);
+  overflow: hidden;
+}
+.mp-border-trail::before {
+  content: "";
+  position: absolute;
+  inset: -120%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 265deg,
+    rgba(14, 165, 233, 0.45) 305deg,
+    var(--vital) 338deg,
+    transparent 360deg
+  );
+  opacity: 0;
+  transition: opacity 200ms var(--ease);
+  pointer-events: none;
+}
+.mp-border-trail:focus-within::before {
+  opacity: 1;
+  animation: jrBorderTrail 2.8s linear infinite;
+}
+.mp-border-trail input[type=text] {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  border: 0;
+  border-radius: 9.5px;
+  background: var(--surface);
+  min-height: 42px;
+}
+.mp-border-trail input[type=text]:focus {
+  border: 0;
+  outline: none;
+  background: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-word, .mp-panel-enter, .mp-border-trail:focus-within::before {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+  [data-mp-inview] {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
+  .mp-spotlight::after { display: none; }
 }

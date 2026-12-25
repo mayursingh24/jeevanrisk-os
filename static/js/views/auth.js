@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { authMessage, logout, refreshToken, resetPassword, signInEmail, signInGoogle, signUpEmail } from "../firebase.js";
 import { locationPicker } from "../geo.js";
+import { initSpotlight } from "../motion.js";
 import { chips, field, fluidTabs, h, run, svgIcon } from "../ui.js";
 
 const AUTH_ICONS = {
@@ -197,6 +198,7 @@ export function renderLogin(initialMode = "in", onBack = null) {
       err,
       submit),
     h("p", { class: "auth-foot-note" }, "Protected by Firebase Authentication. Dial 112 in immediate danger."));
+  initSpotlight(card);
 
   return h("div", { class: "auth-split" },
     authAside(),

@@ -1,5 +1,13 @@
 import { api } from "../api.js";
 import { createHero3D } from "../hero3d.js";
+import {
+  attachMagnetic,
+  attachScrollProgress,
+  initSpotlight,
+  observeInView,
+  textEffectWords,
+  transitionPanelSwap,
+} from "../motion.js";
 import { app } from "../state.js";
 import { h, run, svgIcon } from "../ui.js";
 
@@ -100,7 +108,7 @@ function animatedBeamNetwork() {
     <path class="jr-beam-pulse rev" stroke="url(#jrBeamGradR)" style="animation-delay:-2.1s" d="M 552 198 Q 436 198 320 120"/>
   `;
 
-  return h("section", { class: "landing-section" },
+  return h("section", { class: "landing-section", "data-mp-inview": "" },
     h("div", { class: "panel jr-beam-wrap" },
       h("div", { class: "section-head-center" },
         h("h2", {}, "One real-time dispatch hub"),
@@ -138,14 +146,16 @@ function dispatchWorkflowSection() {
     if (focusTab) stageBtns[activeIdx].focus();
     const pct = (activeIdx / (DISPATCH_STAGES.length - 1)) * 100;
     progressFill.style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
-    stageDetail.replaceChildren(
+    const buildContent = () => [
       h("div", { class: "flow-detail-top" },
         h("h3", {}, `${activeIdx + 1}. ${s.label}`),
         h("span", { class: "tag" }, s.actor)),
       h("p", { class: "flow-detail-summary" }, s.summary),
       h("p", { class: "flow-detail-note" },
         svgIcon(ICONS.shield, 15),
-        h("span", {}, s.guarantee)));
+        h("span", {}, s.guarantee)),
+    ];
+    transitionPanelSwap(stageDetail, buildContent);
   }
 
   DISPATCH_STAGES.forEach((s, i) => {
@@ -169,14 +179,17 @@ function dispatchWorkflowSection() {
   });
 
   selectStage(0);
-  return h("section", { class: "landing-section", id: "workflow" },
+  const flowCard = h("div", { class: "panel flow-card" },
+    h("div", { class: "flow-progress-track", "aria-hidden": "true" }, progressFill),
+    h("div", { class: "flow-steps", role: "tablist", "aria-label": "Dispatch stages" }, stageBtns),
+    stageDetail);
+  initSpotlight(flowCard);
+
+  return h("section", { class: "landing-section", id: "workflow", "data-mp-inview": "" },
     h("div", { class: "section-head" },
       h("h2", {}, "How a 112 dispatch unfolds"),
       h("p", { class: "muted" }, "Every emergency follows six tracked stages visible in real time to the roles involved.")),
-    h("div", { class: "panel flow-card" },
-      h("div", { class: "flow-progress-track", "aria-hidden": "true" }, progressFill),
-      h("div", { class: "flow-steps", role: "tablist", "aria-label": "Dispatch stages" }, stageBtns),
-      stageDetail));
+    flowCard);
 }
 
 export function renderLanding(onAuthOpen) {
@@ -246,7 +259,59 @@ export function renderLanding(onAuthOpen) {
     [ICONS.hosp, "Hospital", "Publish live bed & ICU counts and accept incoming patients."],
   ];
 
-  return h("div", { class: "landing-shell" },
+  const scrollBar = h("span", { class: "mp-scroll-bar", "aria-hidden": "true" });
+  const heroTitle = textEffectWords(h("h1", { class: "hero-title" }), "112 ambulance dispatch and hospital handover", 40);
+  const heroPrimaryBtn = h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Open SOS & Dispatch", svgIcon(ICONS.arrowRight, 16));
+  attachMagnetic(heroPrimaryBtn, 4);
+
+  const roleCards = roles.map(([iconPath, title, desc]) => {
+    const card = h("div", { class: "role-item" },
+      h("div", { class: "role-icon" }, svgIcon(iconPath, 18)),
+      h("h3", {}, title),
+      h("p", {}, desc));
+    initSpotlight(card);
+    return card;
+  });
+
+  const guidanceSection = app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card landing-section", id: "guidance", "data-mp-inview": "" },
+    h("div", { class: "guidance-head" },
+      h("div", {},
+        h("h2", {}, "Emergency Guidance"),
+        h("p", { class: "muted small" }, "General first-aid and 112 process guidance only. Always call 112 in immediate danger.")),
+      h("span", { class: "tag" }, "AI Assistant")),
+    h("div", { class: "guidance-chips", "aria-label": "Quick questions" },
+      quickPrompts.map((prompt) => {
+        const chip = h("button", {
+          type: "button",
+          class: "guidance-chip",
+          "aria-pressed": "false",
+          onclick: () => {
+            q.value = prompt;
+            err.textContent = "";
+            promptBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === chip)));
+            ask();
+          },
+        }, prompt);
+        promptBtns.push(chip);
+        return chip;
+      })),
+    h("form", { class: "guidance-form", onsubmit: ask },
+      h("div", { class: "mp-border-trail" }, q),
+      askBtn),
+    err,
+    out) : null;
+  if (guidanceSection) initSpotlight(guidanceSection);
+
+  const ctaSection = h("section", { class: "panel landing-cta", "data-mp-inview": "" },
+    h("div", { class: "landing-cta-copy" },
+      h("h2", {}, "Open the live dispatch board"),
+      h("p", { class: "muted" }, "Sign in to send an SOS, respond as an ambulance crew, or publish live hospital bed availability.")),
+    h("div", { class: "row landing-cta-actions" },
+      h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Sign in", svgIcon(ICONS.arrowRight, 16)),
+      h("button", { type: "button", class: "btn btn-lg", onclick: () => onAuthOpen("up") }, "Create Account")));
+  initSpotlight(ctaSection);
+
+  const shell = h("div", { class: "landing-shell" },
     h("header", { class: "landing-nav-wrap" },
       h("div", { class: "landing-nav" },
         h("a", {
@@ -265,16 +330,17 @@ export function renderLanding(onAuthOpen) {
             class: "btn ghost sm",
             onclick: (ev) => { ev.preventDefault(); onAuthOpen("in"); },
           }, "Sign in"),
-          h("button", { type: "button", class: "btn primary sm", onclick: () => onAuthOpen("up") }, "Register")))),
+          h("button", { type: "button", class: "btn primary sm", onclick: () => onAuthOpen("up") }, "Register"))),
+      scrollBar),
 
     h("div", { class: "landing", id: "top" },
       h("section", { class: "hero-section" },
         h("div", { class: "hero-grid" },
           h("div", { class: "hero-copy" },
-            h("h1", { class: "hero-title hero-anim hero-anim-1" }, "112 ambulance dispatch and hospital handover"),
+            heroTitle,
             h("p", { class: "hero-sub hero-anim hero-anim-2" }, "Send a GPS SOS alert, dispatch the nearest available ambulance, track both live on the road, and confirm hospital beds before arrival."),
             h("div", { class: "row hero-actions hero-anim hero-anim-3" },
-              h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Open SOS & Dispatch", svgIcon(ICONS.arrowRight, 16)),
+              heroPrimaryBtn,
               h("button", { type: "button", class: "btn btn-lg", onclick: () => onAuthOpen("up") }, "Create Account")),
             h("div", { class: "hero-meta hero-anim hero-anim-4" },
               h("span", { class: "hero-live-item" }, h("span", { class: "live-dot", "aria-hidden": "true" }), "Live coordination workflow"),
@@ -285,49 +351,14 @@ export function renderLanding(onAuthOpen) {
       animatedBeamNetwork(),
       dispatchWorkflowSection(),
 
-      h("section", { class: "landing-section", id: "roles" },
+      h("section", { class: "landing-section", id: "roles", "data-mp-inview": "" },
         h("div", { class: "section-head" },
           h("h2", {}, "Four roles, one shared board"),
           h("p", { class: "muted" }, "Each responder gets a focused workspace synced to the exact same emergency state.")),
-        h("div", { class: "role-strip" },
-          roles.map(([iconPath, title, desc]) => h("div", { class: "role-item" },
-            h("div", { class: "role-icon" }, svgIcon(iconPath, 18)),
-            h("h3", {}, title),
-            h("p", {}, desc))))),
+        h("div", { class: "role-strip" }, roleCards)),
 
-      app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card landing-section", id: "guidance" },
-        h("div", { class: "guidance-head" },
-          h("div", {},
-            h("h2", {}, "Emergency Guidance"),
-            h("p", { class: "muted small" }, "General first-aid and 112 process guidance only. Always call 112 in immediate danger.")),
-          h("span", { class: "tag" }, "AI Assistant")),
-        h("div", { class: "guidance-chips", "aria-label": "Quick questions" },
-          quickPrompts.map((prompt) => {
-            const chip = h("button", {
-              type: "button",
-              class: "guidance-chip",
-              "aria-pressed": "false",
-              onclick: () => {
-                q.value = prompt;
-                err.textContent = "";
-                promptBtns.forEach((b) => b.setAttribute("aria-pressed", String(b === chip)));
-                ask();
-              },
-            }, prompt);
-            promptBtns.push(chip);
-            return chip;
-          })),
-        h("form", { class: "guidance-form", onsubmit: ask }, q, askBtn),
-        err,
-        out) : null,
-
-      h("section", { class: "panel landing-cta" },
-        h("div", { class: "landing-cta-copy" },
-          h("h2", {}, "Open the live dispatch board"),
-          h("p", { class: "muted" }, "Sign in to send an SOS, respond as an ambulance crew, or publish live hospital bed availability.")),
-        h("div", { class: "row landing-cta-actions" },
-          h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Sign in", svgIcon(ICONS.arrowRight, 16)),
-          h("button", { type: "button", class: "btn btn-lg", onclick: () => onAuthOpen("up") }, "Create Account"))),
+      guidanceSection,
+      ctaSection,
 
       h("footer", { class: "landing-footer" },
         h("div", { class: "footer-brand" },
@@ -338,4 +369,10 @@ export function renderLanding(onAuthOpen) {
           h("a", { href: "#roles", onclick: jump("roles") }, "Roles"),
           app.cfg?.aiEnabled ? h("a", { href: "#guidance", onclick: jump("guidance") }, "Guidance") : null,
           h("span", { class: "footer-112" }, "Dial 112 in immediate danger")))));
+
+  requestAnimationFrame(() => {
+    attachScrollProgress(scrollBar);
+    observeInView(shell);
+  });
+  return shell;
 }
