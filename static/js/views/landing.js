@@ -269,69 +269,10 @@ export function renderLanding(onAuthOpen) {
     "How 112 dispatch works",
   ];
 
-  const roles = [
-    [ICONS.sos, "Reporter", "Send 112 SOS with GPS, follow live arrival, or cancel if safe."],
-    [ICONS.users, "Volunteer", "Receive nearby alerts and log scene condition updates."],
-    [ICONS.truck, "Ambulance", "Accept calls, stream live GPS, record vitals, and send ER handovers."],
-    [ICONS.hosp, "Hospital", "Publish live bed & ICU counts and accept incoming patients."],
-  ];
-
   const scrollBar = h("span", { class: "mp-scroll-bar", "aria-hidden": "true" });
   const heroTitle = textEffectWords(h("h1", { class: "hero-title" }), "112 ambulance dispatch and hospital handover", 40);
   const heroPrimaryBtn = h("button", { type: "button", class: "btn primary btn-lg btn-sheen", onclick: () => onAuthOpen("in") }, "Open SOS & Dispatch", svgIcon(ICONS.arrowRight, 16));
   attachMagnetic(heroPrimaryBtn, 4);
-
-  const bentoRoles = [
-    {
-      cls: "bento-wide",
-      icon: ICONS.sos,
-      title: "Reporter",
-      desc: "Send 112 SOS with GPS, follow live arrival, or cancel if safe.",
-      preview: h("div", { class: "bento-preview" },
-        h("span", { class: "bento-chip live" }, h("span", { class: "live-dot", "aria-hidden": "true" }), "GPS locked"),
-        h("span", { class: "bento-sep", "aria-hidden": "true" }),
-        h("span", { class: "bento-chip num" }, "ETA 4 min"),
-        h("span", { class: "bento-sep", "aria-hidden": "true" }),
-        h("span", { class: "bento-chip ok" }, "ER notified")),
-    },
-    {
-      cls: "bento-narrow",
-      icon: ICONS.users,
-      title: "Volunteer",
-      desc: "Receive nearby alerts and log scene condition updates.",
-      preview: h("div", { class: "bento-preview" },
-        h("span", { class: "bento-chip" }, "Nearby scene alert")),
-    },
-    {
-      cls: "bento-narrow",
-      icon: ICONS.truck,
-      title: "Ambulance",
-      desc: "Accept calls, stream live GPS, record vitals, and send ER handovers.",
-      preview: h("div", { class: "bento-preview" },
-        h("span", { class: "bento-chip vital num" }, "Unit Alpha-1 · En route")),
-    },
-    {
-      cls: "bento-wide",
-      icon: ICONS.hosp,
-      title: "Hospital",
-      desc: "Publish live bed & ICU counts and accept incoming patients.",
-      preview: h("div", { class: "bento-preview" },
-        h("span", { class: "bento-chip ok" }, "ER Open"),
-        h("span", { class: "bento-chip num" }, "Sample: 6 Beds"),
-        h("span", { class: "bento-chip num" }, "2 ICU ready")),
-    },
-  ];
-
-  const roleCards = bentoRoles.map((r) => {
-    const card = h("div", { class: "bento-card " + r.cls },
-      h("div", { class: "bento-card-head" },
-        h("div", { class: "role-icon" }, svgIcon(r.icon, 18)),
-        h("h3", {}, r.title)),
-      h("p", {}, r.desc),
-      r.preview);
-    initSpotlight(card);
-    return card;
-  });
 
   const guidanceSection = app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card landing-section", id: "guidance", "data-mp-inview": "" },
     h("div", { class: "guidance-head" },
@@ -381,7 +322,6 @@ export function renderLanding(onAuthOpen) {
         }, "Jeevan", h("b", {}, "Risk")),
         h("nav", { class: "landing-links", "aria-label": "Page sections" },
           h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),
-          h("a", { href: "#roles", onclick: jump("roles") }, "Roles"),
           app.cfg?.aiEnabled ? h("a", { href: "#guidance", onclick: jump("guidance") }, "Guidance") : null),
         h("div", { class: "row landing-nav-actions" },
           themeBtn,
@@ -412,12 +352,6 @@ export function renderLanding(onAuthOpen) {
       animatedBeamNetwork(),
       dispatchWorkflowSection(),
 
-      h("section", { class: "landing-section", id: "roles", "data-mp-inview": "" },
-        h("div", { class: "section-head" },
-          h("h2", {}, "Four roles, one shared board"),
-          h("p", { class: "muted" }, "Each responder gets a focused workspace synced to the exact same emergency state.")),
-        h("div", { class: "bento-grid" }, roleCards)),
-
       guidanceSection,
       ctaSection,
 
@@ -427,7 +361,6 @@ export function renderLanding(onAuthOpen) {
           h("span", { class: "muted" }, "Emergency response & hospital coordination.")),
         h("div", { class: "footer-meta" },
           h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),
-          h("a", { href: "#roles", onclick: jump("roles") }, "Roles"),
           app.cfg?.aiEnabled ? h("a", { href: "#guidance", onclick: jump("guidance") }, "Guidance") : null,
           h("span", { class: "footer-112" }, "Dial 112 in immediate danger")))));
 
