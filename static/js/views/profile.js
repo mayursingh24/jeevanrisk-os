@@ -124,9 +124,9 @@ export function profileView() {
         iconPath: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z",
         checked: document.documentElement.getAttribute("data-theme") === "dark",
         onChange: (on) => {
-          localStorage.setItem("jr_dark_theme", on ? "1" : "0");
-          if (on) document.documentElement.setAttribute("data-theme", "dark");
-          else document.documentElement.removeAttribute("data-theme");
+          const next = on ? "dark" : "light";
+          localStorage.setItem("jr_theme", next);
+          document.documentElement.dataset.theme = next;
         },
       },
     ]);

@@ -141,7 +141,7 @@ def admin_delete_user(uid):
         if doc(col, uid):
             delete_doc(col, uid)
     delete_doc("users", uid)
-    current_app.extensions["backend"]["delete_user"](uid)
+    current_app.extensions["jr"]["delete_user"](uid)
     log_system("user_deleted", g.uid, "admin", uid, {"role": u.get("role")})
     return ok({"deleted": True, "uid": uid})
 

@@ -395,12 +395,12 @@ def fleet_options(eid):
     for f in query("ambulances", ("status", "==", "AVAILABLE")):
         if not f.get("uid"):
             continue
-        km = haversine_km(e["lat"], e["lng"], f["lat"], f["lng"]) if f.get("lat") is not None else None
+        km = haversine_km(e["lat"], e["lng"], f["lat"], f["lng"]) if (f.get("lat") is not None and f.get("lng") is not None) else None
         options.append({
             "uid": f["uid"],
-            "callsign": f["callsign"],
-            "vehicle_type": f["vehicle_type"],
-            "plate": f["plate"],
+            "callsign": f.get("callsign", ""),
+            "vehicle_type": f.get("vehicle_type", ""),
+            "plate": f.get("plate", ""),
             "driver_name": f.get("driver_name", f.get("operator_name", "")),
             "distance_km": None if km is None else round(km, 1),
             "eta_min": None if km is None else eta_minutes(km),

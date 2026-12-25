@@ -40,23 +40,23 @@ def create_app(overrides=None):
 
     @app.get("/robots.txt")
     def robots_txt():
-        return send_from_directory(app.static_folder, "robots.txt", mimetype="text/plain; charset=utf-8")
+        return send_from_directory(app.static_folder, "robots.txt", mimetype="text/plain")
 
     @app.get("/sitemap.xml")
     def sitemap_xml():
-        return send_from_directory(app.static_folder, "sitemap.xml", mimetype="application/xml; charset=utf-8")
+        return send_from_directory(app.static_folder, "sitemap.xml", mimetype="application/xml")
 
     @app.get("/llms.txt")
     def llms_txt():
-        return send_from_directory(app.static_folder, "llms.txt", mimetype="text/plain; charset=utf-8")
+        return send_from_directory(app.static_folder, "llms.txt", mimetype="text/plain")
 
     @app.get("/llms-full.txt")
     def llms_full_txt():
-        return send_from_directory(app.static_folder, "llms-full.txt", mimetype="text/plain; charset=utf-8")
+        return send_from_directory(app.static_folder, "llms-full.txt", mimetype="text/plain")
 
     @app.get("/.well-known/security.txt")
     def security_txt():
-        return send_from_directory(os.path.join(app.static_folder, ".well-known"), "security.txt", mimetype="text/plain; charset=utf-8")
+        return send_from_directory(os.path.join(app.static_folder, ".well-known"), "security.txt", mimetype="text/plain")
 
     @app.get("/site.webmanifest")
     def webmanifest():
