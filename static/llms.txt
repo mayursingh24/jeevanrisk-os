@@ -1,0 +1,29 @@
+# JeevanRisk OS
+
+> Real-time 112 emergency response, GPS SOS alerting, ambulance dispatch, road routing, and hospital ER handover platform built for India.
+
+Important: In immediate life-threatening danger, always dial 112 first.
+
+## Overview
+
+JeevanRisk OS connects four emergency response roles on one synchronized live board:
+
+- **Reporter / Victim**: Sends GPS-verified SOS alerts with emergency category and severity, tracks live ambulance arrival, or cancels if safe.
+- **Volunteer**: Receives nearby alerts within the configured radius and logs scene condition updates.
+- **Ambulance / Fleet Operator**: Accepts broadcast dispatch calls (first accept wins atomically), streams live GPS, records patient vitals, follows shortest road routes via OSRM, and sends structured ER handovers.
+- **Hospital Staff**: Publishes live bed and ICU availability, ER status, specialties, and facilities, and formally accepts incoming patient handovers.
+
+## Architecture
+
+- Backend: Python Flask REST API deployed on Vercel (Fluid compute)
+- Frontend: Vanilla JavaScript ES modules, HTML5, CSS3, Leaflet maps, interactive 3D HTML5 Canvas dispatch preview
+- Auth & Data: Firebase Authentication and Cloud Firestore (client writes disabled on all 12 collections; Flask server validates all state transitions)
+- Optional AI Guidance: Gemini API for general first-aid and 112 process guidance (`POST /api/ai/assistant`)
+
+## Key Resources
+
+- [Home](https://jeevanrisk.cv/): Public landing page, interactive 3D dispatch preview, 6-stage workflow walkthrough, role overview, and Emergency Guidance assistant.
+- [Full LLM Reference](https://jeevanrisk.cv/llms-full.txt): Detailed dispatch lifecycle, API summary, and security model.
+- [Sitemap](https://jeevanrisk.cv/sitemap.xml): XML sitemap of public URLs.
+- [Robots Policy](https://jeevanrisk.cv/robots.txt): Crawler directives.
+- [Source Repository](https://github.com/mayursingh24/jeevanrisk-os): Book-style technical README and source code (MIT License).

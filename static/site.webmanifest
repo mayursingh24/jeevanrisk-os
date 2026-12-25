@@ -1,0 +1,17 @@
+{
+  "name": "JeevanRisk OS — Emergency Response & Coordination",
+  "short_name": "JeevanRisk",
+  "description": "112 GPS SOS alerts, live ambulance dispatch, road routing, and hospital ER handover coordination.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#111827",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

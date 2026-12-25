@@ -1,0 +1,47 @@
+# JeevanRisk OS — Full Technical Reference for LLMs
+
+> Real-time 112 emergency response, ambulance dispatch, live GPS tracking, and hospital ER handover coordination.
+
+Important: JeevanRisk OS is a coordination platform. For immediate life-threatening emergencies, always call 112 first.
+
+## Core Emergency Lifecycle (6 Stages)
+
+1. `reported`: Reporter submits category, severity, and GPS coordinates. Nearby volunteers and eligible ambulances receive alerts. Stale unassigned SOS broadcasts auto-expire.
+2. `dispatched`: First eligible ambulance to accept locks the call atomically on the server and streams live GPS coordinates onto the shared map.
+3. `on_scene`: Crew arrives, records structured patient assessment vitals, and prepares transport using the paramedic checklist.
+4. `transporting`: Once patient pickup is confirmed, the destination hospital pin unlocks on the shared map with OSRM road routing.
+5. `handed_over`: ER staff review incoming vitals, verify bed availability, and accept the handover.
+6. `completed`: Case closes across all role histories with an event timeline and itemized printable discharge receipt.
+
+## Public / Read-Only Endpoints
+
+- `GET /`: Web application entry point (Landing, Sign in, Create account, role dashboards).
+- `GET /api/health`: Service health status JSON (`{"ok": true}`).
+- `GET /api/config`: Public non-secret client configuration (Firebase Web config, AI enabled flag, volunteer radius).
+- `GET /api/meta`: Static domain metadata (categories, severities, specialties, facilities, vehicle types, volunteer skills, ER statuses, checklist).
+- `POST /api/ai/assistant`: Unauthenticated general first-aid and 112 process guidance (active when `GEMINI_API_KEY` is configured).
+
+## Authenticated Role Workflows
+
+All state-changing endpoints require a valid Firebase ID token verified server-side by Flask (`@require_auth`). Direct client writes to Firestore are blocked across all 12 collections via `firestore.rules`.
+
+## Hospital Matching Logic (Backend)
+
+Hospitals that are not accepting patients, have zero available beds, are diverting ER traffic, or lack coordinates are excluded with explicit reason codes. Eligible hospitals are scored transparently across 100 points:
+
+- Distance (up to 30 km): 30 pts
+- Specialty match: 25 pts
+- Available beds & ICU capacity: 15 pts
+- Capability level & trauma facilities: 15 pts
+- ER status (open vs busy): 10 pts
+- Recently updated (under 60 min): 5 pts
+
+## Links
+
+- Site: https://jeevanrisk.cv/
+- Mirror: https://jeevanrisk-os.vercel.app/
+- Concise LLM Guide: https://jeevanrisk.cv/llms.txt
+- Sitemap: https://jeevanrisk.cv/sitemap.xml
+- Robots: https://jeevanrisk.cv/robots.txt
+- Security Policy: https://jeevanrisk.cv/.well-known/security.txt
+- GitHub: https://github.com/mayursingh24/jeevanrisk-os

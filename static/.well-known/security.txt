@@ -1,0 +1,6 @@
+Contact: https://github.com/mayursingh24/jeevanrisk-os/security/advisories/new
+Contact: https://github.com/mayursingh24/jeevanrisk-os/issues
+Canonical: https://jeevanrisk.cv/.well-known/security.txt
+Policy: https://github.com/mayursingh24/jeevanrisk-os
+Preferred-Languages: en
+Expires: 2027-12-25T00:00:00.000Z

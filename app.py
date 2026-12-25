@@ -2,7 +2,7 @@
 import logging
 import os
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
 
 import constants as C
 from config import Config
@@ -37,6 +37,35 @@ def create_app(overrides=None):
     @app.get("/")
     def index():
         return render_template("index.html")
+
+    @app.get("/robots.txt")
+    def robots_txt():
+        return send_from_directory(app.static_folder, "robots.txt", mimetype="text/plain; charset=utf-8")
+
+    @app.get("/sitemap.xml")
+    def sitemap_xml():
+        return send_from_directory(app.static_folder, "sitemap.xml", mimetype="application/xml; charset=utf-8")
+
+    @app.get("/llms.txt")
+    def llms_txt():
+        return send_from_directory(app.static_folder, "llms.txt", mimetype="text/plain; charset=utf-8")
+
+    @app.get("/llms-full.txt")
+    def llms_full_txt():
+        return send_from_directory(app.static_folder, "llms-full.txt", mimetype="text/plain; charset=utf-8")
+
+    @app.get("/.well-known/security.txt")
+    def security_txt():
+        return send_from_directory(os.path.join(app.static_folder, ".well-known"), "security.txt", mimetype="text/plain; charset=utf-8")
+
+    @app.get("/site.webmanifest")
+    def webmanifest():
+        return send_from_directory(app.static_folder, "site.webmanifest", mimetype="application/manifest+json")
+
+    @app.get("/favicon.ico")
+    @app.get("/favicon.svg")
+    def favicon():
+        return send_from_directory(app.static_folder, "icon.svg", mimetype="image/svg+xml")
 
     @app.get("/api/health")
     def health():
@@ -102,6 +131,8 @@ def create_app(overrides=None):
         resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if resp.mimetype == "application/json":
             resp.headers["Cache-Control"] = "no-store"
+        elif request.path in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/.well-known/security.txt", "/site.webmanifest", "/favicon.ico", "/favicon.svg"):
+            resp.headers["Cache-Control"] = "public, max-age=3600"
         elif resp.mimetype in ("text/css", "application/javascript", "text/javascript"):
             resp.headers["Cache-Control"] = "no-cache"
         return resp

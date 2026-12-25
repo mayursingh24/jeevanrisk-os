@@ -1,0 +1,10 @@
+# robots.txt for JeevanRisk OS (https://jeevanrisk.cv/)
+User-agent: *
+Allow: /
+Allow: /static/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /sitemap.xml
+Disallow: /api/
+
+Sitemap: https://jeevanrisk.cv/sitemap.xml
