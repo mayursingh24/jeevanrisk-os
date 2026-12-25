@@ -3,9 +3,86 @@ import { createHero3D } from "../hero3d.js";
 import { app } from "../state.js";
 import { h, run, svgIcon } from "../ui.js";
 
+const ICONS = {
+  sos: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z",
+  pin: "M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  truck: "M1 3h15v13H1z M16 8h4l3 3v5h-7V8z M5.5 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M18.5 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+  pulse: "M22 12h-4l-3 9L9 3l-3 9H2",
+  hosp: "M3 21h18 M5 21V7l7-4 7 4v14 M9 21v-4h6v4 M12 7v4 M10 9h4",
+  route: "M12 2L2 7l10 5 10-5-10-5z M2 17l10 5 10-5 M2 12l10 5 10-5",
+  receipt: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h5",
+  users: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
+  sun: "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
+  moon: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z",
+  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+  arrowRight: "M5 12h14 M13 5l7 7-7 7",
+};
+
+const DISPATCH_STAGES = [
+  {
+    key: "reported",
+    label: "Reported",
+    summary: "Reporter sends category, severity, and GPS coordinates. Nearby volunteers and eligible ambulances are alerted immediately.",
+    actor: "Reporter & Server",
+    guarantee: "Auto-expires stale unassigned broadcasts cleanly after timeout.",
+  },
+  {
+    key: "dispatched",
+    label: "Ambulance Assigned",
+    summary: "The nearest available ambulance accepts the broadcast (first accept wins atomically) and begins streaming live GPS to the board.",
+    actor: "Fleet Operator",
+    guarantee: "Prevents double-assignment with server-side race protection.",
+  },
+  {
+    key: "on_scene",
+    label: "On Scene",
+    summary: "Crew arrives at the incident pin, logs patient assessment vitals, and prepares for safe transport with paramedic checklist support.",
+    actor: "Paramedic / Volunteer",
+    guarantee: "Structured vitals stay attached to the emergency record.",
+  },
+  {
+    key: "transporting",
+    label: "Transporting",
+    summary: "Hospital destination pin unlocks on the shared map once pickup is confirmed. Shortest road route guides the ambulance to the ER.",
+    actor: "Ambulance & Hospital",
+    guarantee: "Diverting or full hospitals are excluded before routing.",
+  },
+  {
+    key: "handed_over",
+    label: "Handed Over",
+    summary: "ER staff review incoming patient vitals, confirm bed readiness, and formally accept handover before the unit returns to service.",
+    actor: "Hospital ER",
+    guarantee: "Live bed & ICU counts reflect verified hospital status only.",
+  },
+  {
+    key: "completed",
+    label: "Completed",
+    summary: "Case closes across all role histories with a full event timeline and an itemized printable discharge receipt.",
+    actor: "All Roles",
+    guarantee: "Immutable audit trail stored in server-controlled Firestore.",
+  },
+];
+
+const MATCHING_WEIGHTS = [
+  { label: "Road distance (up to 30 km)", pts: 30, lead: true },
+  { label: "Required specialty match", pts: 25, lead: false },
+  { label: "Available beds & ICU capacity", pts: 15, lead: false },
+  { label: "Capability level & trauma facilities", pts: 15, lead: false },
+  { label: "ER status (open vs busy)", pts: 10, lead: false },
+  { label: "Recently updated (under 60 min)", pts: 5, lead: false },
+];
+
+const SYSTEM_GUARANTEES = [
+  { key: "Exclusions", detail: "Zero beds, diverting ER, or not accepting are filtered out with reasons" },
+  { key: "Firestore rules", detail: "Client writes disabled on all 12 collections — Flask server validates all updates" },
+  { key: "Live GPS sync", detail: "Reporter and ambulance positions stream onto one shared map view" },
+  { key: "Hospital privacy", detail: "Destination pin stays hidden until patient pickup is confirmed" },
+  { key: "Race safety", detail: "First eligible ambulance to accept locks the call; others update instantly" },
+];
+
 function animatedBeamNetwork() {
   const mkNode = (iconPath, label, cls = "") => h("div", { class: "jr-beam-col" },
-    h("div", { class: "jr-beam-node " + cls, title: label }, svgIcon(iconPath, cls.includes("hub") ? 26 : 20)),
+    h("div", { class: "jr-beam-node " + cls, title: label }, svgIcon(iconPath, cls.includes("hub") ? 24 : 18)),
     h("span", { class: "jr-beam-label" }, label));
 
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -16,13 +93,13 @@ function animatedBeamNetwork() {
   svg.innerHTML = `
     <defs>
       <linearGradient id="jrBeamGradL" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stop-color="#0F4C81" stop-opacity="0"/>
-        <stop offset="50%" stop-color="#0F4C81" stop-opacity="1"/>
+        <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0"/>
+        <stop offset="50%" stop-color="#0EA5E9" stop-opacity="1"/>
         <stop offset="100%" stop-color="#DC2626" stop-opacity="0"/>
       </linearGradient>
       <linearGradient id="jrBeamGradR" x1="100%" y1="0%" x2="0%" y2="0%">
         <stop offset="0%" stop-color="#16A34A" stop-opacity="0"/>
-        <stop offset="50%" stop-color="#0F4C81" stop-opacity="1"/>
+        <stop offset="50%" stop-color="#0EA5E9" stop-opacity="1"/>
         <stop offset="100%" stop-color="#16A34A" stop-opacity="0"/>
       </linearGradient>
     </defs>
@@ -42,22 +119,92 @@ function animatedBeamNetwork() {
 
   return h("section", { class: "landing-section" },
     h("div", { class: "panel jr-beam-wrap" },
-      h("div", { style: "text-align:center;margin-bottom:14px" },
-        h("h2", { style: "margin:0;font-size:20px" }, "One Real-Time Dispatch Hub"),
-        h("p", { class: "muted small", style: "margin:4px 0 0" }, "SOS, live GPS, ambulance dispatch, OSRM routing, ER handover, and discharge receipts synced live.")),
+      h("div", { class: "section-head-center" },
+        h("h2", {}, "One real-time dispatch hub"),
+        h("p", { class: "muted" }, "SOS alerts, live GPS, ambulance dispatch, road routing, ER handover, and discharge receipts synced onto one board.")),
       h("div", { class: "jr-beam-stage" },
         svg,
         h("div", { class: "jr-beam-grid" },
           h("div", { class: "jr-beam-edge" },
-            mkNode("M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72", "Patient SOS", "sos"),
-            mkNode("M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "Live GPS"),
-            mkNode("M1 3h15v13H1z M16 8h4l3 3v5h-7V8z M5.5 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M18.5 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", "Ambulance")),
+            mkNode(ICONS.sos, "Patient SOS", "sos"),
+            mkNode(ICONS.pin, "Live GPS"),
+            mkNode(ICONS.truck, "Ambulance")),
           h("div", { class: "jr-beam-center" },
-            mkNode("M22 12h-4l-3 9L9 3l-3 9H2", "JeevanRisk OS", "hub")),
+            mkNode(ICONS.pulse, "JeevanRisk OS", "hub")),
           h("div", { class: "jr-beam-edge" },
-            mkNode("M3 21h18 M5 21V7l7-4 7 4v14 M9 21v-4h6v4 M12 7v4 M10 9h4", "Hospital ER", "hosp"),
-            mkNode("M12 2L2 7l10 5 10-5-10-5z M2 17l10 5 10-5 M2 12l10 5 10-5", "OSRM Route"),
-            mkNode("M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h5", "Receipt"))))));
+            mkNode(ICONS.hosp, "Hospital ER", "hosp"),
+            mkNode(ICONS.route, "OSRM Route"),
+            mkNode(ICONS.receipt, "Receipt"))))));
+}
+
+function dispatchWorkflowSection() {
+  let activeIdx = 0;
+  const stageBtns = [];
+  const stageDetail = h("div", { class: "flow-detail" });
+
+  function renderDetail() {
+    const s = DISPATCH_STAGES[activeIdx];
+    stageBtns.forEach((b, i) => b.setAttribute("aria-selected", String(i === activeIdx)));
+    stageDetail.replaceChildren(
+      h("div", { class: "flow-detail-top" },
+        h("h3", {}, `${activeIdx + 1}. ${s.label}`),
+        h("span", { class: "tag" }, s.actor)),
+      h("p", { class: "flow-detail-summary" }, s.summary),
+      h("p", { class: "flow-detail-note" },
+        svgIcon(ICONS.shield, 15),
+        h("span", {}, s.guarantee)));
+  }
+
+  DISPATCH_STAGES.forEach((s, i) => {
+    const btn = h("button", {
+      type: "button",
+      role: "tab",
+      class: "flow-step-btn",
+      "aria-selected": String(i === activeIdx),
+      onclick: () => {
+        activeIdx = i;
+        renderDetail();
+      },
+    },
+    h("span", { class: "flow-step-num num" }, String(i + 1)),
+    h("span", { class: "flow-step-label" }, s.label));
+    stageBtns.push(btn);
+  });
+
+  renderDetail();
+  return h("section", { class: "landing-section", id: "workflow" },
+    h("div", { class: "section-head" },
+      h("h2", {}, "How a 112 dispatch unfolds"),
+      h("p", { class: "muted" }, "Every emergency follows six tracked stages visible in real time to the roles involved.")),
+    h("div", { class: "panel flow-card" },
+      h("div", { class: "flow-steps", role: "tablist", "aria-label": "Dispatch stages" }, stageBtns),
+      stageDetail));
+}
+
+function matchingEngineSection() {
+  return h("section", { class: "landing-section", id: "matching" },
+    h("div", { class: "section-head" },
+      h("h2", {}, "Transparent 100-point hospital matching"),
+      h("p", { class: "muted" }, "No black-box routing. Every hospital score comes from weighted real-time criteria, and excluded hospitals list why.")),
+    h("div", { class: "spec-split" },
+      h("div", { class: "panel" },
+        h("h3", {}, "Score breakdown"),
+        h("div", { class: "weight-list" },
+          MATCHING_WEIGHTS.map((w) => h("div", { class: "weight-row" },
+            h("div", { class: "weight-meta" },
+              h("span", {}, w.label),
+              h("strong", { class: "num" }, `${w.pts} pts`)),
+            h("div", { class: "weight-track", role: "presentation" },
+              h("div", {
+                class: "weight-fill" + (w.lead ? " lead" : ""),
+                style: `width:${(w.pts / 30) * 100}%`,
+              })))))),
+      h("div", { class: "panel" },
+        h("h3", {}, "Operational guarantees"),
+        h("div", { class: "state-chain" },
+          SYSTEM_GUARANTEES.map((g) => h("div", { class: "state-row" },
+            h("code", {}, g.key),
+            h("span", {}, g.detail)))))));
 }
 
 export function renderLanding(onAuthOpen) {
@@ -74,17 +221,12 @@ export function renderLanding(onAuthOpen) {
   const themeIcon = h("span", { style: "display:inline-flex" });
   const syncThemeIcon = () => {
     const isDark = document.documentElement.dataset.theme === "dark";
-    themeIcon.replaceChildren(svgIcon(
-      isDark
-        ? "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"
-        : "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z",
-      16,
-    ));
+    themeIcon.replaceChildren(svgIcon(isDark ? ICONS.sun : ICONS.moon, 16));
     themeBtn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
   };
   const themeBtn = h("button", {
     type: "button",
-    class: "btn ghost sm",
+    class: "btn ghost sm icon-btn",
     onclick: () => {
       const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
       document.documentElement.dataset.theme = next;
@@ -112,6 +254,11 @@ export function renderLanding(onAuthOpen) {
     }
   }
 
+  const jump = (id) => (ev) => {
+    ev.preventDefault();
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const quickPrompts = [
     "Heavy bleeding steps",
     "Adult CPR basics",
@@ -119,61 +266,91 @@ export function renderLanding(onAuthOpen) {
     "How 112 dispatch works",
   ];
 
-  return h("div", { class: "landing" },
-    h("div", { class: "landing-frame" },
-      h("header", { class: "landing-head" },
-        h("div", { class: "brand" }, "Jeevan", h("b", {}, "Risk")),
-        h("div", { class: "row" },
+  const roles = [
+    [ICONS.sos, "Reporter", "Send 112 SOS with GPS, follow live arrival, or cancel if safe."],
+    [ICONS.users, "Volunteer", "Receive nearby alerts and log scene condition updates."],
+    [ICONS.truck, "Ambulance", "Accept calls, stream live GPS, record vitals, and send ER handovers."],
+    [ICONS.hosp, "Hospital", "Publish live bed & ICU counts and accept incoming patients."],
+  ];
+
+  return h("div", { class: "landing-shell" },
+    h("header", { class: "landing-nav-wrap" },
+      h("div", { class: "landing-nav" },
+        h("a", {
+          href: "#top",
+          class: "brand landing-brand-link",
+          onclick: (ev) => { ev.preventDefault(); window.scrollTo({ top: 0, behavior: "smooth" }); },
+        }, "Jeevan", h("b", {}, "Risk")),
+        h("nav", { class: "landing-links", "aria-label": "Page sections" },
+          h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),
+          h("a", { href: "#matching", onclick: jump("matching") }, "Matching"),
+          h("a", { href: "#roles", onclick: jump("roles") }, "Roles"),
+          app.cfg?.aiEnabled ? h("a", { href: "#guidance", onclick: jump("guidance") }, "Guidance") : null),
+        h("div", { class: "row landing-nav-actions" },
           themeBtn,
           h("a", {
             href: "#signin",
             class: "btn ghost sm",
             onclick: (ev) => { ev.preventDefault(); onAuthOpen("in"); },
           }, "Sign in"),
-          h("button", { type: "button", class: "btn primary sm", onclick: () => onAuthOpen("up") }, "Register"))),
-      h("div", { class: "hero-grid" },
-        h("div", { class: "hero-copy" },
-          h("h1", { class: "hero-title" }, "112 ambulance dispatch and hospital handover"),
-          h("p", { class: "hero-sub" }, "Send a GPS SOS alert, dispatch the nearest available ambulance, track both live on the road, and confirm hospital beds before arrival."),
-          h("div", { class: "row" },
-            h("button", { type: "button", class: "btn primary", onclick: () => onAuthOpen("in") }, "Open SOS & Dispatch"),
-            h("button", { type: "button", class: "btn", onclick: () => onAuthOpen("up") }, "Create Account")),
-          h("div", { class: "hero-meta" },
-            h("span", {}, "Call 112 in immediate danger"),
-            h("span", {}, "Shortest road route in-app"),
-            h("span", {}, "Verified bed counts only"))),
-        createHero3D())),
-    animatedBeamNetwork(),
-    h("section", { class: "landing-section" },
-      h("div", { class: "role-strip" },
-        [
-          ["Reporter", "Send 112 SOS with GPS, follow live arrival, or cancel if safe."],
-          ["Volunteer", "Receive nearby alerts and log scene condition updates."],
-          ["Ambulance", "Accept calls, stream live GPS, record vitals, and send ER handovers."],
-          ["Hospital", "Publish live bed & ICU counts and accept incoming patients."],
-        ].map(([title, desc]) => h("div", { class: "role-item" },
-          h("h3", {}, title),
-          h("p", {}, desc))))),
-    app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card" },
-      h("div", { class: "guidance-head" },
-        h("div", {},
-          h("h2", {}, "Emergency Guidance"),
-          h("p", { class: "muted small" }, "General first-aid and 112 process guidance only. Always call 112 in immediate danger.")),
-        h("span", { class: "tag" }, "AI Assistant")),
-      h("div", { class: "guidance-chips", "aria-label": "Quick questions" },
-        quickPrompts.map((prompt) => h("button", {
-          type: "button",
-          class: "guidance-chip",
-          onclick: () => {
-            q.value = prompt;
-            err.textContent = "";
-            ask();
-          },
-        }, prompt))),
-      h("form", { class: "guidance-form", onsubmit: ask }, q, askBtn),
-      err,
-      out) : null,
-    h("footer", { class: "landing-footer" },
-      h("span", {}, "JeevanRisk OS — Emergency response & hospital coordination."),
-      h("span", {}, "For immediate life-threatening emergencies, dial 112 first.")));
+          h("button", { type: "button", class: "btn primary sm", onclick: () => onAuthOpen("up") }, "Register")))),
+
+    h("div", { class: "landing", id: "top" },
+      h("section", { class: "hero-section" },
+        h("div", { class: "hero-grid" },
+          h("div", { class: "hero-copy" },
+            h("h1", { class: "hero-title hero-anim hero-anim-1" }, "112 ambulance dispatch and hospital handover"),
+            h("p", { class: "hero-sub hero-anim hero-anim-2" }, "Send a GPS SOS alert, dispatch the nearest available ambulance, track both live on the road, and confirm hospital beds before arrival."),
+            h("div", { class: "row hero-actions hero-anim hero-anim-3" },
+              h("button", { type: "button", class: "btn primary btn-lg", onclick: () => onAuthOpen("in") }, "Open SOS & Dispatch", svgIcon(ICONS.arrowRight, 16)),
+              h("button", { type: "button", class: "btn btn-lg", onclick: () => onAuthOpen("up") }, "Create Account")),
+            h("div", { class: "hero-meta hero-anim hero-anim-4" },
+              h("span", { class: "hero-live-item" }, h("span", { class: "live-dot", "aria-hidden": "true" }), "Live coordination workflow"),
+              h("span", {}, "Shortest road route in-app"),
+              h("span", {}, "Verified bed counts only"))),
+          h("div", { class: "hero-visual hero-anim hero-anim-3" }, createHero3D()))),
+
+      animatedBeamNetwork(),
+      dispatchWorkflowSection(),
+      matchingEngineSection(),
+
+      h("section", { class: "landing-section", id: "roles" },
+        h("div", { class: "section-head" },
+          h("h2", {}, "Four roles, one shared board"),
+          h("p", { class: "muted" }, "Each responder gets a focused workspace synced to the exact same emergency state.")),
+        h("div", { class: "role-strip" },
+          roles.map(([iconPath, title, desc]) => h("div", { class: "role-item" },
+            h("div", { class: "role-icon" }, svgIcon(iconPath, 18)),
+            h("h3", {}, title),
+            h("p", {}, desc))))),
+
+      app.cfg?.aiEnabled ? h("section", { class: "panel guidance-card", id: "guidance" },
+        h("div", { class: "guidance-head" },
+          h("div", {},
+            h("h2", {}, "Emergency Guidance"),
+            h("p", { class: "muted small" }, "General first-aid and 112 process guidance only. Always call 112 in immediate danger.")),
+          h("span", { class: "tag" }, "AI Assistant")),
+        h("div", { class: "guidance-chips", "aria-label": "Quick questions" },
+          quickPrompts.map((prompt) => h("button", {
+            type: "button",
+            class: "guidance-chip",
+            onclick: () => {
+              q.value = prompt;
+              err.textContent = "";
+              ask();
+            },
+          }, prompt))),
+        h("form", { class: "guidance-form", onsubmit: ask }, q, askBtn),
+        err,
+        out) : null,
+
+      h("footer", { class: "landing-footer" },
+        h("div", { class: "footer-brand" },
+          h("span", { class: "brand" }, "Jeevan", h("b", {}, "Risk")),
+          h("span", { class: "muted" }, "Emergency response & hospital coordination.")),
+        h("div", { class: "footer-meta" },
+          h("a", { href: "#workflow", onclick: jump("workflow") }, "Workflow"),
+          h("a", { href: "#matching", onclick: jump("matching") }, "Matching"),
+          h("a", { href: "#roles", onclick: jump("roles") }, "Roles"),
+          h("span", { class: "footer-112" }, "Dial 112 in immediate danger")))));
 }

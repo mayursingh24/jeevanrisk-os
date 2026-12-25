@@ -5,42 +5,65 @@ export function createHero3D() {
 
   const canvas = document.createElement("canvas");
   canvas.className = "hero-3d-canvas";
-  canvas.setAttribute("aria-label", "Interactive 3D emergency dispatch route visualization");
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "Interactive 3D emergency dispatch route visualization. Drag to orbit, double-click to reset view.");
 
   const hudTop = document.createElement("div");
   hudTop.className = "hero-3d-hud top num";
-  hudTop.innerHTML = `<span>JR-112 DISPATCH</span><span>26.8467 N · 80.9462 E</span>`;
+  const stageBadge = document.createElement("span");
+  stageBadge.className = "hero-3d-stage";
+  const stageDot = document.createElement("span");
+  stageDot.className = "hero-3d-dot";
+  const stageLabel = document.createElement("span");
+  stageLabel.textContent = "JR-112 · Live route";
+  stageBadge.append(stageDot, stageLabel);
+  const coordLabel = document.createElement("span");
+  coordLabel.className = "hero-3d-coord";
+  coordLabel.textContent = "26.8467 N, 80.9462 E";
+  hudTop.append(stageBadge, coordLabel);
 
   const hudBot = document.createElement("div");
   hudBot.className = "hero-3d-hud bot num";
-  hudBot.innerHTML = `<span>Drag to orbit 3D</span><span class="hero-3d-eta">ETA 05:40 · 2.4 km</span>`;
+  const hintLabel = document.createElement("span");
+  hintLabel.className = "hero-3d-hint";
+  hintLabel.textContent = "Drag to orbit · Double-click to reset";
+  const etaLabel = document.createElement("span");
+  etaLabel.className = "hero-3d-eta";
+  etaLabel.textContent = "ETA 05:40 · 2.4 km";
+  hudBot.append(hintLabel, etaLabel);
 
   wrap.append(canvas, hudTop, hudBot);
 
   const ctx = canvas.getContext("2d");
-  let yaw = -0.58;
-  let pitch = 0.56;
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  const DEFAULT_YAW = -0.58;
+  const DEFAULT_PITCH = 0.54;
+  let yaw = DEFAULT_YAW;
+  let pitch = DEFAULT_PITCH;
   let targetYaw = yaw;
   let targetPitch = pitch;
   let dragging = false;
+  let inView = true;
+  let tabVisible = !document.hidden;
   let lastX = 0;
   let lastY = 0;
   let rafId = 0;
-  let t = 0;
+  let t = reducedMotion ? 0.42 : 0.18;
+  let lastHudPhase = "";
 
   // City blocks in 3D space (x, z, w, d, h)
   const blocks = [
-    [-2.4, -2.1, 0.9, 0.9, 0.75],
-    [-1.1, -2.2, 1.0, 0.8, 1.15],
-    [0.4, -2.0, 0.85, 0.95, 0.65],
+    [-2.4, -2.1, 0.9, 0.9, 0.72],
+    [-1.1, -2.2, 1.0, 0.8, 1.18],
+    [0.4, -2.0, 0.85, 0.95, 0.62],
     [-2.3, -0.5, 0.8, 1.1, 0.95],
-    [-0.9, -0.4, 0.7, 0.7, 0.5],
-    [0.6, -0.3, 0.9, 0.8, 1.35],
-    [2.0, -1.6, 0.9, 1.0, 0.85],
-    [-2.1, 1.4, 1.0, 0.85, 0.6],
-    [-0.4, 1.6, 0.9, 0.9, 1.05],
-    [1.1, 1.5, 0.85, 0.85, 0.7],
-    [2.2, 0.4, 0.85, 0.9, 1.2],
+    [-0.9, -0.4, 0.7, 0.7, 0.48],
+    [0.6, -0.3, 0.9, 0.8, 1.32],
+    [2.0, -1.6, 0.9, 1.0, 0.86],
+    [-2.1, 1.4, 1.0, 0.85, 0.58],
+    [-0.4, 1.6, 0.9, 0.9, 1.04],
+    [1.1, 1.5, 0.85, 0.85, 0.68],
+    [2.2, 0.4, 0.85, 0.9, 1.18],
   ];
 
   // Route waypoints in 3D ground plane (y = 0)
@@ -55,7 +78,8 @@ export function createHero3D() {
 
   function sampleRoute(u) {
     const segs = routePts.length - 1;
-    const scaled = ((u % 1) + 1) % 1 * segs;
+    const clamped = Math.max(0, Math.min(0.9999, ((u % 1) + 1) % 1));
+    const scaled = clamped * segs;
     const idx = Math.min(segs - 1, Math.floor(scaled));
     const f = scaled - idx;
     const a = routePts[idx];
@@ -64,22 +88,23 @@ export function createHero3D() {
       x: a[0] + (b[0] - a[0]) * f,
       z: a[1] + (b[1] - a[1]) * f,
       angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
+      u: clamped,
     };
   }
 
   function project(x, y, z, w, h) {
-    const cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
 
-    // Rotate around Y (yaw)
     const x1 = x * cy - z * sy;
     const z1 = x * sy + z * cy;
-    // Rotate around X (pitch)
     const y2 = y * cp - z1 * sp;
     const z2 = y * sp + z1 * cp;
 
-    const dist = 7.4;
-    const fov = Math.min(w, h) * 1.15;
+    const dist = 7.3;
+    const fov = Math.min(w, h) * 1.18;
     const scale = fov / (dist + z2);
     return {
       sx: w * 0.5 + x1 * scale,
@@ -89,17 +114,18 @@ export function createHero3D() {
     };
   }
 
-  function drawPoly(pts, fill, stroke) {
+  function drawPoly(pts, fill, stroke, lineWidth = 1) {
     ctx.beginPath();
     ctx.moveTo(pts[0].sx, pts[0].sy);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].sx, pts[i].sy);
     ctx.closePath();
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
   }
 
   function drawBox(cx, cz, bw, bd, bh, colors, w, h) {
-    const hw = bw / 2, hd = bd / 2;
+    const hw = bw / 2;
+    const hd = bd / 2;
     const v = [
       project(cx - hw, 0, cz - hd, w, h),
       project(cx + hw, 0, cz - hd, w, h),
@@ -121,8 +147,22 @@ export function createHero3D() {
     faces.forEach((f) => drawPoly(f.pts, f.fill, colors.stroke));
   }
 
-  function render() {
-    if (!wrap.isConnected) { cancelAnimationFrame(rafId); return; }
+  function updateHud(u) {
+    const pct = Math.round(u * 100);
+    const remKm = Math.max(0.1, (1 - u) * 3.8);
+    const remSec = Math.max(15, Math.round(remKm * 125));
+    const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
+    const ss = String(remSec % 60).padStart(2, "0");
+    const phase = pct < 20 ? "SOS registered" : pct < 75 ? "Ambulance en route" : "Approaching ER";
+    const key = `${phase}|${mm}:${ss}`;
+    if (key !== lastHudPhase) {
+      lastHudPhase = key;
+      stageLabel.textContent = `JR-112 · ${phase}`;
+      etaLabel.textContent = `ETA ${mm}:${ss} · ${remKm.toFixed(1)} km`;
+    }
+  }
+
+  function drawFrame() {
     const rect = wrap.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(260, rect.width);
@@ -135,45 +175,76 @@ export function createHero3D() {
 
     const dark = document.documentElement.dataset.theme === "dark";
     const bg = dark ? "#0B0D14" : "#111827";
-    const gridCol = dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.08)";
+    const gridCol = dark ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.075)";
     const blockColors = {
-      top: dark ? "#1F2637" : "#273248",
-      sideA: dark ? "#151A26" : "#1B2333",
-      sideB: dark ? "#10141F" : "#151C29",
+      top: dark ? "#222A3D" : "#29354D",
+      sideA: dark ? "#161C29" : "#1C2536",
+      sideB: dark ? "#10151F" : "#141B29",
       stroke: "rgba(255,255,255,0.07)",
     };
 
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    if (!dragging) targetYaw += 0.0022;
-    yaw += (targetYaw - yaw) * 0.1;
-    pitch += (targetPitch - pitch) * 0.1;
-    t += 0.0025;
+    // Subtle atmospheric vignette from the ER/route center
+    const glow = ctx.createRadialGradient(w * 0.56, h * 0.5, 10, w * 0.52, h * 0.52, Math.max(w, h) * 0.62);
+    glow.addColorStop(0, "rgba(14, 165, 233, 0.14)");
+    glow.addColorStop(0.55, "rgba(14, 165, 233, 0.03)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
 
-    // Ground grid
+    // Ground plane grid
     ctx.strokeStyle = gridCol;
     ctx.lineWidth = 1;
     for (let i = -3; i <= 3; i++) {
-      const a = project(i, 0, -3, w, h), b = project(i, 0, 3, w, h);
+      const a = project(i, 0, -3, w, h);
+      const b = project(i, 0, 3, w, h);
       ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
-      const c = project(-3, 0, i, w, h), d = project(3, 0, i, w, h);
+      const c = project(-3, 0, i, w, h);
+      const d = project(3, 0, i, w, h);
       ctx.beginPath(); ctx.moveTo(c.sx, c.sy); ctx.lineTo(d.sx, d.sy); ctx.stroke();
     }
 
-    // Route polyline on ground
+    // Subtle base route corridor
+    ctx.save();
     ctx.beginPath();
     routePts.forEach(([rx, rz], i) => {
-      const p = project(rx, 0.02, rz, w, h);
+      const p = project(rx, 0.015, rz, w, h);
       if (i === 0) ctx.moveTo(p.sx, p.sy);
       else ctx.lineTo(p.sx, p.sy);
     });
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    // Dashed active route line
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = "rgba(224, 242, 254, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    const amb = sampleRoute(t);
+    updateHud(amb.u);
+
+    // Completed trail behind ambulance
+    ctx.beginPath();
+    const steps = 28;
+    for (let i = 0; i <= steps; i++) {
+      const pt = sampleRoute((i / steps) * amb.u);
+      const p = project(pt.x, 0.025, pt.z, w, h);
+      if (i === 0) ctx.moveTo(p.sx, p.sy);
+      else ctx.lineTo(p.sx, p.sy);
+    }
     ctx.strokeStyle = "#38BDF8";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
     ctx.stroke();
 
     // Sort 3D objects back-to-front
-    const amb = sampleRoute(t);
     const items = blocks.map((b) => ({
       kind: "block",
       b,
@@ -189,52 +260,129 @@ export function createHero3D() {
         const [bx, bz, bw, bd, bh] = it.b;
         drawBox(bx, bz, bw, bd, bh, blockColors, w, h);
       } else if (it.kind === "hospital") {
-        drawBox(1.7, 0.85, 0.9, 0.9, 1.3, {
+        // Subtle green pulse ring on ER ground pad
+        const erRing = (t * 2.5) % 1;
+        const r = 0.45 + erRing * 0.48;
+        ctx.beginPath();
+        for (let a = 0; a <= Math.PI * 2 + 0.2; a += 0.35) {
+          const p = project(1.7 + Math.cos(a) * r, 0.02, 0.85 + Math.sin(a) * r, w, h);
+          if (a === 0) ctx.moveTo(p.sx, p.sy);
+          else ctx.lineTo(p.sx, p.sy);
+        }
+        ctx.strokeStyle = `rgba(22, 163, 74, ${(0.55 * (1 - erRing)).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        drawBox(1.7, 0.85, 0.92, 0.92, 1.32, {
           top: "#16A34A",
           sideA: "#15803D",
           sideB: "#166534",
-          stroke: "rgba(255,255,255,0.18)",
+          stroke: "rgba(255,255,255,0.22)",
         }, w, h);
-        const top = project(1.7, 1.48, 0.85, w, h);
+        const top = project(1.7, 1.5, 0.85, w, h);
         ctx.fillStyle = "#FFFFFF";
-        ctx.font = "600 11px ui-monospace, monospace";
+        ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "center";
-        ctx.fillText("ER", top.sx, top.sy);
+        ctx.textBaseline = "middle";
+        ctx.fillText("+ ER", top.sx, top.sy);
       } else if (it.kind === "sos") {
-        const ring = (t * 4) % 1;
-        const r = 0.2 + ring * 0.55;
+        const ring = (t * 3.8) % 1;
+        const r = 0.2 + ring * 0.62;
         ctx.beginPath();
         for (let a = 0; a <= Math.PI * 2 + 0.2; a += 0.35) {
           const p = project(-2.2 + Math.cos(a) * r, 0.02, 0.75 + Math.sin(a) * r, w, h);
           if (a === 0) ctx.moveTo(p.sx, p.sy);
           else ctx.lineTo(p.sx, p.sy);
         }
-        ctx.strokeStyle = `rgba(220, 38, 38, ${(1 - ring).toFixed(2)})`;
+        ctx.strokeStyle = `rgba(239, 68, 68, ${(0.95 * (1 - ring)).toFixed(2)})`;
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        drawBox(-2.2, 0.75, 0.22, 0.22, 0.55, {
+        drawBox(-2.2, 0.75, 0.24, 0.24, 0.56, {
           top: "#EF4444",
           sideA: "#DC2626",
           sideB: "#B91C1C",
-          stroke: "rgba(255,255,255,0.25)",
+          stroke: "rgba(255,255,255,0.28)",
         }, w, h);
+        const label = project(-2.2, 0.88, 0.75, w, h);
+        ctx.fillStyle = "#FEE2E2";
+        ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("SOS", label.sx, label.sy);
       } else if (it.kind === "amb") {
-        drawBox(amb.x, amb.z, 0.36, 0.24, 0.22, {
+        // Soft ground shadow under ambulance
+        const shadow = project(amb.x, 0.01, amb.z, w, h);
+        ctx.beginPath();
+        ctx.ellipse(shadow.sx, shadow.sy + 2, 12, 6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+        ctx.fill();
+
+        drawBox(amb.x, amb.z, 0.38, 0.25, 0.24, {
           top: "#F8FAFC",
           sideA: "#CBD5E1",
           sideB: "#94A3B8",
-          stroke: "rgba(15,23,42,0.35)",
+          stroke: "rgba(15,23,42,0.4)",
         }, w, h);
-        const beacon = project(amb.x, 0.26, amb.z, w, h);
+        const beacon = project(amb.x, 0.28, amb.z, w, h);
+        const flash = Math.sin(t * 95) > 0;
         ctx.beginPath();
-        ctx.arc(beacon.sx, beacon.sy, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = "#38BDF8";
+        ctx.arc(beacon.sx, beacon.sy, 4, 0, Math.PI * 2);
+        ctx.fillStyle = flash ? "#38BDF8" : "#F87171";
         ctx.fill();
       }
     });
+  }
 
-    rafId = requestAnimationFrame(render);
+  function tick() {
+    if (!wrap.isConnected) {
+      cleanup();
+      return;
+    }
+    if (!inView || !tabVisible) {
+      rafId = 0;
+      return;
+    }
+    if (!dragging && !reducedMotion) targetYaw += 0.0018;
+    yaw += (targetYaw - yaw) * 0.1;
+    pitch += (targetPitch - pitch) * 0.1;
+    if (!reducedMotion) t = (t + 0.002) % 1;
+
+    drawFrame();
+
+    const settled = Math.abs(targetYaw - yaw) < 0.0005 && Math.abs(targetPitch - pitch) < 0.0005;
+    if (!reducedMotion || dragging || !settled) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      rafId = 0;
+    }
+  }
+
+  function ensureLoop() {
+    if (!rafId && inView && tabVisible && wrap.isConnected) {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  const onVis = () => {
+    tabVisible = !document.hidden;
+    if (tabVisible) ensureLoop();
+  };
+  document.addEventListener("visibilitychange", onVis);
+
+  const observer = "IntersectionObserver" in window
+    ? new IntersectionObserver((entries) => {
+      inView = entries.some((e) => e.isIntersecting);
+      if (inView) ensureLoop();
+    }, { threshold: 0.05 })
+    : null;
+  observer?.observe(wrap);
+
+  function cleanup() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+    observer?.disconnect();
+    document.removeEventListener("visibilitychange", onVis);
   }
 
   canvas.addEventListener("pointerdown", (ev) => {
@@ -242,18 +390,26 @@ export function createHero3D() {
     lastX = ev.clientX;
     lastY = ev.clientY;
     canvas.setPointerCapture(ev.pointerId);
+    ensureLoop();
   });
   canvas.addEventListener("pointermove", (ev) => {
     if (!dragging) return;
     targetYaw += (ev.clientX - lastX) * 0.008;
-    targetPitch = Math.max(0.25, Math.min(1.15, targetPitch + (ev.clientY - lastY) * 0.006));
+    targetPitch = Math.max(0.24, Math.min(1.12, targetPitch + (ev.clientY - lastY) * 0.006));
     lastX = ev.clientX;
     lastY = ev.clientY;
+    ensureLoop();
   });
   const stopDrag = () => { dragging = false; };
   canvas.addEventListener("pointerup", stopDrag);
   canvas.addEventListener("pointercancel", stopDrag);
+  canvas.addEventListener("dblclick", () => {
+    targetYaw = DEFAULT_YAW;
+    targetPitch = DEFAULT_PITCH;
+    ensureLoop();
+  });
 
-  rafId = requestAnimationFrame(render);
+  drawFrame();
+  if (!reducedMotion) rafId = requestAnimationFrame(tick);
   return wrap;
 }

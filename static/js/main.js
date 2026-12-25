@@ -10,7 +10,8 @@ import { renderLanding } from "./views/landing.js";
 const root = document.getElementById("app");
 const show = (...nodes) => root.replaceChildren(...nodes);
 
-if (localStorage.getItem("jr_dark_theme") === "1") {
+const savedTheme = localStorage.getItem("jr_theme");
+if (savedTheme === "dark" || (!savedTheme && localStorage.getItem("jr_dark_theme") === "1")) {
   document.documentElement.setAttribute("data-theme", "dark");
 }
 
