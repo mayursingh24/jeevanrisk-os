@@ -234,8 +234,8 @@ export function createHero3D({ onTelemetry } = {}) {
   function drawFrame() {
     const rect = wrap.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(300, rect.width);
-    const h = Math.max(320, rect.height);
+    const w = Math.max(240, rect.width);
+    const h = Math.max(200, rect.height);
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
